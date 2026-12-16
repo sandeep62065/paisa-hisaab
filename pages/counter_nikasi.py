@@ -17,6 +17,7 @@ def _reset_filters_callback() -> None:
     st.session_state["cn_f_start"] = None
     st.session_state["cn_f_end"] = None
     st.session_state["cn_f_person"] = "All"
+    st.session_state["cn_f_account"] = "All"
 
 
 def _init_filter_defaults() -> None:
@@ -24,6 +25,7 @@ def _init_filter_defaults() -> None:
     st.session_state.setdefault("cn_f_start", None)
     st.session_state.setdefault("cn_f_end", None)
     st.session_state.setdefault("cn_f_person", "All")
+    st.session_state.setdefault("cn_f_account", "All")
 
 
 def main() -> None:
@@ -42,12 +44,13 @@ def main() -> None:
             heading="Counter Nikasi Missing Person / बिना व्यक्ति वाली काउंटर निकासी",
         )
         all_people = db.fetch_people(active_only=False)
+        all_accounts = db.fetch_accounts(active_only=False)
     except Exception as exc:
         ui.show_friendly_error(exc, "Could not load Counter Nikasi page")
         return
 
     with st.expander("Filters / फ़िल्टर", expanded=True):
-        c1, c2, c3, c4 = st.columns([1.2, 1.2, 1.6, 0.9])
+        c1, c2, c3, c4, c5 = st.columns([1.1, 1.1, 1.3, 1.3, 0.8])
         with c1:
             start_date = st.date_input(
                 "From Date / से तारीख",
@@ -72,7 +75,19 @@ def main() -> None:
                 format_func=lambda pid: person_labels.get(pid, ""),
                 key="cn_f_person",
             )
+        acc_options = ["All"] + [a["id"] for a in all_accounts]
+        acc_labels = {
+            "All": "All / सभी",
+            **{a["id"]: a["name"] for a in all_accounts},
+        }
         with c4:
+            account_filter = st.selectbox(
+                "Wallet / वॉलेट",
+                options=acc_options,
+                format_func=lambda aid: acc_labels.get(aid, ""),
+                key="cn_f_account",
+            )
+        with c5:
             st.write("")
             st.write("")
             st.button(
@@ -92,6 +107,7 @@ def main() -> None:
             start_date=start_date,
             end_date=end_date,
             person_id=None if person_filter == "All" else person_filter,
+            account_id=None if account_filter == "All" else account_filter,
         )
     except Exception as exc:
         ui.show_friendly_error(exc, "Could not load Counter Nikasi entries")
@@ -145,7 +161,7 @@ def main() -> None:
                 "Date / तारीख": ui.format_date_indian(r.get("txn_date")),
                 "Person / व्यक्ति": r.get("person_name") or "Unassigned",
                 "Amount / रकम": ui.format_inr(r.get("amount")),
-                "Mode / माध्यम": r.get("payment_mode", "Cash"),
+                "Wallet / वॉलेट": r.get("account_name") or r.get("payment_mode", "Cash"),
                 "Reason / कारण": r.get("purpose") or "-",
                 "Remarks / नोट्स": r.get("remarks") or "-",
             }
@@ -172,6 +188,7 @@ def main() -> None:
                 "Person": r.get("person_name") or "Unassigned",
                 "Amount_INR": float(r.get("amount", 0)),
                 "Amount_Formatted": ui.format_inr(r.get("amount")),
+                "Wallet": r.get("account_name") or r.get("payment_mode", ""),
                 "Payment_Mode": r.get("payment_mode", "Cash"),
                 "Reason": r.get("purpose") or "",
                 "Remarks": r.get("remarks") or "",

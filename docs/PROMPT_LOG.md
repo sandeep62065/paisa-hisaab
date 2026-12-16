@@ -50,9 +50,25 @@
 
 ---
 
-## Safety and Cleanup Prompt (Current Step)
+## Safety and Cleanup Prompt (Reconstructed)
 - Initialize Git with `.gitignore` excluding secrets/cache/venv, verify zero secrets tracked, commit baseline (`Steps 1 and 2 working (baseline)`) and tag `baseline-step2`.
 - Create `docs/PROMPT_LOG.md`, `docs/CHECKLIST_STEP1.md`, and `docs/CHECKLIST_STEP2.md`.
 - Add `tests/` with `pytest` tests (migrating & fixing `verify_app.py` timeout) and run all tests.
 - Add **Export to CSV** on Transactions page and **JSON Backup** on Backup page (keeping Excel working).
 - Commit (`Safety and cleanup`), tag `step2-safe`, and output a concise plain-text Verification Report.
+
+---
+
+## Step 3 Wallets
+- Re-read docs/PROMPT_LOG.md, CHECKLIST_STEP1.md, CHECKLIST_STEP2.md, run tests, verify clean git, and tag `before-wallets` first; show plan, file list, and `step3.sql` and wait for OK.
+- Database (`step3.sql`, safe to run twice, additive only, RLS enabled, keep `payment_mode`):
+  - `ph_accounts` (`id`, `name`, `account_type`, `opening_balance`, `opening_date`, `is_active`, `created_at`) + pre-insert Cash, Bank, UPI, Other.
+  - Add nullable `account_id` on `ph_transactions`, backfill from `payment_mode`, and keep `payment_mode` synced from wallet's `account_type`.
+  - `ph_transfers` (`id`, `transfer_date`, `from_account_id`, `to_account_id` different, `amount > 0`, `remarks`, `created_at`).
+  - Provide SQL queries to compare before/after `ph_transactions` row counts and verify `account_id IS NULL` count is 0.
+- Wallet balance rule in one tested function (`opening_balance + In - Out + transfers_in - transfers_out`, on/after `opening_date` and `<= as_of_date`, ignoring `ph_opening_balances`; transfers excluded from In/Out/Counter Nikasi/daily totals).
+- New page **Wallets / वॉलेट**: active wallet cards + grand total + "balance as on" date picker (IST), Set opening balance form with cut-off warning, Add/Edit/Deactivate/safe-Delete wallets, per-wallet statement with running balance + date filters + Excel/CSV export, and display-only Cash check / नकद मिलान.
+- New page **Transfer / ट्रांसफर**: add, edit, delete (with confirmation) transfers, date filters, Excel/CSV export.
+- Quick Entry, Transactions (filters + edit), Counter Nikasi: Wallet dropdown (default Cash), wallet filter on Transactions, entries without a wallet disallowed.
+- Backup (Excel + JSON): include `ph_accounts` and `ph_transfers`.
+- Add pytest tests for balance rule, backfill mapping, and validation; run full test suite; update docs/checklists, commit `"Step 3 wallets"` with tag `step3-wallets`, and provide Verification Report + manual test plan.

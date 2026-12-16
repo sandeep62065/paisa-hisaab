@@ -14,5 +14,5 @@
 - [x] **DONE** — Backup / बैकअप: weekly reminder note + 1-click multi-sheet Excel backup with date in filename
 - [x] **DONE** — Backup / बैकअप: JSON backup download *(added in Safety & Cleanup)*
 - [x] **DONE** — Indian Rupee formatting (`Rs 1,25,000`) and clean light theme
-- [ ] **NOT BUILT** — Accounts / Wallets balance tracking *(explicitly excluded in Step 1 rules; deferred)*
+- [x] **DONE** — Accounts / Wallets balance tracking *(implemented in Step 3 Wallets; see `docs/CHECKLIST_STEP3.md`)*
 - [ ] **NOT BUILT** — Monthly Budgets & Analytics Charts *(deferred to a later step)*

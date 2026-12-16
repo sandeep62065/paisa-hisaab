@@ -24,7 +24,18 @@ CREATE TABLE IF NOT EXISTS ph_categories (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 3. Transactions table (Money coming In and going Out)
+-- 3. Wallets / Accounts table
+CREATE TABLE IF NOT EXISTS ph_accounts (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name text NOT NULL UNIQUE CHECK (length(btrim(name)) > 0),
+    account_type text NOT NULL CHECK (account_type IN ('Cash', 'Bank', 'UPI', 'Other')),
+    opening_balance numeric(14, 2) NOT NULL DEFAULT 0,
+    opening_date date,
+    is_active boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 4. Transactions table (Money coming In and going Out)
 CREATE TABLE IF NOT EXISTS ph_transactions (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     txn_date date NOT NULL DEFAULT CURRENT_DATE,
@@ -32,6 +43,7 @@ CREATE TABLE IF NOT EXISTS ph_transactions (
     amount numeric(12, 2) NOT NULL CHECK (amount > 0),
     category_id uuid NOT NULL REFERENCES ph_categories(id) ON DELETE RESTRICT,
     person_id uuid REFERENCES ph_people(id) ON DELETE SET NULL,
+    account_id uuid REFERENCES ph_accounts(id) ON DELETE RESTRICT,
     payment_mode text NOT NULL DEFAULT 'Cash'
         CHECK (payment_mode IN ('Cash', 'UPI', 'Bank', 'Other')),
     purpose text,
@@ -48,6 +60,16 @@ CREATE INDEX IF NOT EXISTS idx_ph_transactions_category_id
     ON ph_transactions (category_id);
 CREATE INDEX IF NOT EXISTS idx_ph_transactions_person_id
     ON ph_transactions (person_id);
+CREATE INDEX IF NOT EXISTS idx_ph_transactions_account_id
+    ON ph_transactions (account_id);
+
+-- Pre-insert default wallets (safe to re-run)
+INSERT INTO ph_accounts (name, account_type) VALUES
+    ('Cash / नकद', 'Cash'),
+    ('Bank / बैंक', 'Bank'),
+    ('UPI', 'UPI'),
+    ('Other / अन्य', 'Other')
+ON CONFLICT (name) DO NOTHING;
 
 -- Pre-insert default categories (safe to re-run)
 INSERT INTO ph_categories (name, direction_type) VALUES
@@ -79,6 +101,25 @@ CREATE TABLE IF NOT EXISTS ph_opening_balances (
 CREATE INDEX IF NOT EXISTS idx_ph_opening_balances_person_id
     ON ph_opening_balances (person_id, as_of DESC, created_at DESC);
 
+-- 6. Wallet Transfers table (never counted as In/Out or Counter Nikasi)
+CREATE TABLE IF NOT EXISTS ph_transfers (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    transfer_date date NOT NULL DEFAULT (now() AT TIME ZONE 'Asia/Kolkata')::date,
+    from_account_id uuid NOT NULL REFERENCES ph_accounts(id) ON DELETE RESTRICT,
+    to_account_id uuid NOT NULL REFERENCES ph_accounts(id) ON DELETE RESTRICT,
+    amount numeric(12, 2) NOT NULL CHECK (amount > 0),
+    remarks text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT chk_ph_transfers_different_accounts CHECK (from_account_id <> to_account_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ph_transfers_date
+    ON ph_transfers (transfer_date DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ph_transfers_from
+    ON ph_transfers (from_account_id);
+CREATE INDEX IF NOT EXISTS idx_ph_transfers_to
+    ON ph_transfers (to_account_id);
+
 -- Enable Row Level Security (RLS) on every table.
 -- Because our Streamlit server uses the Supabase secret key (sb_secret_...),
 -- server-side queries bypass RLS while public/anon browser access stays blocked.
@@ -86,3 +127,5 @@ ALTER TABLE ph_people ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ph_categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ph_transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ph_opening_balances ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ph_accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ph_transfers ENABLE ROW LEVEL SECURITY;

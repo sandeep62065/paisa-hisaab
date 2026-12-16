@@ -19,7 +19,7 @@ def _reset_filters_callback() -> None:
     st.session_state["tx_f_dir"] = "All"
     st.session_state["tx_f_cat"] = "All"
     st.session_state["tx_f_person"] = "All"
-    st.session_state["tx_f_mode"] = "All"
+    st.session_state["tx_f_account"] = "All"
     st.session_state["tx_f_search"] = ""
 
 
@@ -33,7 +33,7 @@ def _init_filter_defaults() -> None:
     st.session_state.setdefault("tx_f_dir", "All")
     st.session_state.setdefault("tx_f_cat", "All")
     st.session_state.setdefault("tx_f_person", "All")
-    st.session_state.setdefault("tx_f_mode", "All")
+    st.session_state.setdefault("tx_f_account", "All")
     st.session_state.setdefault("tx_f_search", "")
 
 
@@ -41,6 +41,7 @@ def _render_edit_delete_section(
     rows: list[dict],
     all_categories: list[dict],
     all_people: list[dict],
+    all_accounts: list[dict],
 ) -> None:
     """Render Edit and Delete controls (with confirmation) for a chosen entry."""
     st.divider()
@@ -158,17 +159,25 @@ def _render_edit_delete_section(
                 key=f"edit_{selected_id}_person",
             )
         with e_col6:
-            current_mode = entry.get("payment_mode", "Cash")
-            mode_idx = (
-                list(db.PAYMENT_MODES).index(current_mode)
-                if current_mode in db.PAYMENT_MODES
-                else 0
+            acc_opts = [a["id"] for a in all_accounts]
+            acc_names = {
+                a["id"]: (
+                    f"{a['name']} ({a['account_type']})"
+                    if a.get("is_active", True)
+                    else f"{a['name']} (Inactive)"
+                )
+                for a in all_accounts
+            }
+            cur_acc_id = entry.get("account_id") or db.map_payment_mode_to_account_id(
+                entry.get("payment_mode"), all_accounts
             )
-            edit_mode = st.selectbox(
-                "Payment Mode / माध्यम",
-                options=list(db.PAYMENT_MODES),
-                index=mode_idx,
-                key=f"edit_{selected_id}_mode",
+            acc_idx = acc_opts.index(cur_acc_id) if cur_acc_id in acc_opts else 0
+            edit_account_id = st.selectbox(
+                "Wallet * / वॉलेट *",
+                options=acc_opts,
+                index=acc_idx,
+                format_func=lambda aid: acc_names.get(aid, ""),
+                key=f"edit_{selected_id}_account",
             )
 
         edit_purpose = st.text_input(
@@ -204,7 +213,7 @@ def _render_edit_delete_section(
                         amount=edit_amount,
                         category_id=edit_cat_id,
                         person_id=edit_person_id or None,
-                        payment_mode=edit_mode,
+                        account_id=edit_account_id,
                         purpose=edit_purpose,
                         remarks=edit_remarks,
                     )
@@ -256,6 +265,7 @@ def main() -> None:
     try:
         all_categories = db.fetch_categories(active_only=False)
         all_people = db.fetch_people(active_only=False)
+        all_accounts = db.fetch_accounts(active_only=False)
     except Exception as exc:
         ui.show_friendly_error(exc, "Could not load filter options")
         return
@@ -312,11 +322,16 @@ def main() -> None:
                 key="tx_f_person",
             )
         with f_col6:
-            mode_filter = st.selectbox(
-                "Payment Mode / माध्यम",
-                options=["All", *db.PAYMENT_MODES],
-                format_func=lambda x: "All / सभी" if x == "All" else x,
-                key="tx_f_mode",
+            acc_filter_opts = ["All"] + [a["id"] for a in all_accounts]
+            acc_filter_labels = {
+                "All": "All / सभी",
+                **{a["id"]: a["name"] for a in all_accounts},
+            }
+            account_filter = st.selectbox(
+                "Wallet / वॉलेट",
+                options=acc_filter_opts,
+                format_func=lambda x: acc_filter_labels.get(x, x),
+                key="tx_f_account",
             )
 
         s_col1, s_col2 = st.columns([3, 1])
@@ -347,7 +362,7 @@ def main() -> None:
             category_id=None if cat_filter == "All" else cat_filter,
             person_id=None if person_filter in ("All", "__NONE__") else person_filter,
             only_without_person=(person_filter == "__NONE__"),
-            payment_mode=None if mode_filter == "All" else mode_filter,
+            account_id=None if account_filter == "All" else account_filter,
             search_purpose=search_purpose,
         )
     except Exception as exc:
@@ -368,7 +383,7 @@ def main() -> None:
                 "Amount": ui.format_inr(r.get("amount")),
                 "Category": r.get("category_name", ""),
                 "Person": r.get("person_name", "") or "-",
-                "Mode": r.get("payment_mode", "Cash"),
+                "Wallet": r.get("account_name") or r.get("payment_mode", "Cash"),
                 "Purpose": r.get("purpose") or "-",
                 "Remarks": r.get("remarks") or "-",
             }
@@ -404,6 +419,7 @@ def main() -> None:
                 "Amount_Formatted": ui.format_inr(r.get("amount")),
                 "Category": r.get("category_name", ""),
                 "Person": r.get("person_name", ""),
+                "Wallet": r.get("account_name") or r.get("payment_mode", ""),
                 "Payment_Mode": r.get("payment_mode", ""),
                 "Purpose": r.get("purpose") or "",
                 "Remarks": r.get("remarks") or "",
@@ -434,7 +450,7 @@ def main() -> None:
             width="stretch",
         )
 
-    _render_edit_delete_section(rows, all_categories, all_people)
+    _render_edit_delete_section(rows, all_categories, all_people, all_accounts)
 
 
 main()

@@ -1,4 +1,4 @@
-"""Pytest suite for Paisa Hisaab (Step 1, Step 2, and Safety & Cleanup)."""
+"""Pytest suite for Paisa Hisaab (Steps 1, 2, Safety & Cleanup, and Step 3 Wallets)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import openpyxl
 import pandas as pd
+import pytest
 from streamlit.testing.v1 import AppTest
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
@@ -21,6 +22,43 @@ if str(PROJECT_DIR) not in sys.path:
 
 import db  # noqa: E402
 import ui  # noqa: E402
+
+
+def _sample_accounts() -> list[dict]:
+    return [
+        {
+            "id": "a_cash",
+            "name": "Cash / नकद",
+            "account_type": "Cash",
+            "opening_balance": 10000.0,
+            "opening_date": "2026-12-01",
+            "is_active": True,
+        },
+        {
+            "id": "a_bank",
+            "name": "Bank / बैंक",
+            "account_type": "Bank",
+            "opening_balance": 50000.0,
+            "opening_date": None,
+            "is_active": True,
+        },
+        {
+            "id": "a_upi",
+            "name": "UPI",
+            "account_type": "UPI",
+            "opening_balance": 0.0,
+            "opening_date": None,
+            "is_active": True,
+        },
+        {
+            "id": "a_other",
+            "name": "Other / अन्य",
+            "account_type": "Other",
+            "opening_balance": 0.0,
+            "opening_date": None,
+            "is_active": True,
+        },
+    ]
 
 
 def test_format_inr() -> None:
@@ -60,6 +98,8 @@ def test_excel_builder_and_null_columns() -> None:
             "ph_categories": df_empty,
             "ph_people": df_empty,
             "ph_opening_balances": df_empty,
+            "ph_accounts": df_empty,
+            "ph_transfers": df_empty,
         }
     )
     wb = openpyxl.load_workbook(io.BytesIO(raw))
@@ -68,6 +108,8 @@ def test_excel_builder_and_null_columns() -> None:
         "ph_categories",
         "ph_people",
         "ph_opening_balances",
+        "ph_accounts",
+        "ph_transfers",
     ]
     assert wb["ph_transactions"]["B2"].value == 125000.0
 
@@ -207,38 +249,236 @@ def test_khata_math_and_protections() -> None:
     assert len(purana) == 1
     assert purana[0]["id"] == "t7"
 
-    # Protected categories cannot be renamed or deactivated in db.py
     protected_cats = [
         {"id": "c_ph", "name": db.CAT_PURANA_HISAAB, "direction_type": "Both", "is_active": True}
     ]
     with patch("db.fetch_categories", return_value=protected_cats):
-        try:
+        with pytest.raises(ValueError):
             db.update_category("c_ph", "Renamed", "Both", True)
-            assert False, "Expected ValueError on renaming protected category"
-        except ValueError:
-            pass
-        try:
+        with pytest.raises(ValueError):
             db.set_category_active("c_ph", False)
-            assert False, "Expected ValueError on deactivating protected category"
-        except ValueError:
-            pass
 
-    # Person required enforced in db.py insert/update validation
-    req_cats = [{"id": "c_cn", "name": db.CAT_COUNTER_NIKASI, "direction_type": "Out", "is_active": True}]
-    with patch("db.fetch_categories", return_value=req_cats):
-        try:
-            db._validate_txn_fields(date(2026, 12, 16), "Out", 100, "c_cn", "Cash", person_id=None)
-            assert False, "Expected ValueError when person_id is missing"
-        except ValueError:
-            pass
+    req_cats = [
+        {"id": "c_cn", "name": db.CAT_COUNTER_NIKASI, "direction_type": "Out", "is_active": True}
+    ]
+    with (
+        patch("db.fetch_categories", return_value=req_cats),
+        patch("db.fetch_accounts", return_value=_sample_accounts()),
+    ):
+        with pytest.raises(ValueError):
+            db._validate_txn_fields(
+                date(2026, 12, 16), "Out", 100, "c_cn", account_id="a_cash", person_id=None
+            )
 
-    # Counter Nikasi query strictly requests direction="Out"
     with (
         patch("db.fetch_categories", return_value=req_cats),
         patch("db.fetch_transactions", return_value=[]) as mock_fetch_tx,
     ):
         db.fetch_counter_nikasi_entries()
         assert mock_fetch_tx.call_args.kwargs["direction"] == "Out"
+
+
+def test_wallet_balance_rule_and_statement() -> None:
+    accounts = _sample_accounts()
+    cash_acc = accounts[0]  # opening_balance = 10000, opening_date = 2026-12-01
+    bank_acc = accounts[1]  # opening_balance = 50000, opening_date = None
+
+    txns = [
+        # Dated BEFORE Cash opening_date (2026-12-01) -> must be IGNORED for Cash
+        {
+            "id": "t_old",
+            "txn_date": "2026-11-30",
+            "direction": "In",
+            "amount": 9999,
+            "account_id": "a_cash",
+            "category_name": "Business / व्यापार",
+            "created_at": "2026-11-30T10:00:00Z",
+        },
+        # Dated ON Cash opening_date -> INCLUDED
+        {
+            "id": "t_on",
+            "txn_date": "2026-12-01",
+            "direction": "In",
+            "amount": 2000,
+            "account_id": "a_cash",
+            "category_name": "Business / व्यापार",
+            "created_at": "2026-12-01T10:00:00Z",
+        },
+        # Advance Diya (Out) -> affects Cash wallet
+        {
+            "id": "t_adv",
+            "txn_date": "2026-12-05",
+            "direction": "Out",
+            "amount": 500,
+            "account_id": "a_cash",
+            "category_name": db.CAT_ADVANCE_DIYA,
+            "created_at": "2026-12-05T10:00:00Z",
+        },
+        # Udhaar Wapas (In) -> affects Bank wallet (empty opening_date)
+        {
+            "id": "t_udhaar",
+            "txn_date": "2026-11-15",
+            "direction": "In",
+            "amount": 1500,
+            "account_id": "a_bank",
+            "category_name": db.CAT_UDHAAR_WAPAS,
+            "created_at": "2026-11-15T10:00:00Z",
+        },
+        # Dated AFTER cutoff 2026-12-10 -> excluded when as_of_date = 2026-12-10
+        {
+            "id": "t_future",
+            "txn_date": "2026-12-15",
+            "direction": "Out",
+            "amount": 400,
+            "account_id": "a_cash",
+            "category_name": "Ghar Kharch / घर खर्च",
+            "created_at": "2026-12-15T10:00:00Z",
+        },
+    ]
+
+    transfers = [
+        # Before Cash opening_date -> ignored for Cash, included for Bank (opening_date=None)
+        {
+            "id": "tr_old",
+            "transfer_date": "2026-11-25",
+            "from_account_id": "a_bank",
+            "to_account_id": "a_cash",
+            "from_account_name": "Bank / बैंक",
+            "to_account_name": "Cash / नकद",
+            "amount": 1000,
+            "remarks": "Old transfer",
+            "created_at": "2026-11-25T10:00:00Z",
+        },
+        # Bank -> Cash on 2026-12-06: +3000 to Cash, -3000 from Bank
+        {
+            "id": "tr_in",
+            "transfer_date": "2026-12-06",
+            "from_account_id": "a_bank",
+            "to_account_id": "a_cash",
+            "from_account_name": "Bank / बैंक",
+            "to_account_name": "Cash / नकद",
+            "amount": 3000,
+            "remarks": "ATM withdraw",
+            "created_at": "2026-12-06T10:00:00Z",
+        },
+        # Cash -> UPI on 2026-12-08: -1000 from Cash
+        {
+            "id": "tr_out",
+            "transfer_date": "2026-12-08",
+            "from_account_id": "a_cash",
+            "to_account_id": "a_upi",
+            "from_account_name": "Cash / नकद",
+            "to_account_name": "UPI",
+            "amount": 1000,
+            "remarks": "Cash deposit",
+            "created_at": "2026-12-08T10:00:00Z",
+        },
+    ]
+
+    # On 2026-12-10: Cash = 10000 + 2000 - 500 + 3000 - 1000 = 13500
+    cash_res = db.compute_wallet_balance(
+        cash_acc, txns, transfers, as_of_date=date(2026, 12, 10)
+    )
+    assert cash_res["balance"] == Decimal("13500.00")
+
+    # On 2026-12-15: includes t_future (-400) -> 13100
+    cash_later = db.compute_wallet_balance(
+        cash_acc, txns, transfers, as_of_date=date(2026, 12, 15)
+    )
+    assert cash_later["balance"] == Decimal("13100.00")
+
+    # Bank (opening_date=None): 50000 + 1500 - 1000 - 3000 = 47500
+    bank_res = db.compute_wallet_balance(
+        bank_acc, txns, transfers, as_of_date=date(2026, 12, 10)
+    )
+    assert bank_res["balance"] == Decimal("47500.00")
+
+    # Wallet statement excludes 2 pre-opening entries for Cash and keeps running balance accurate
+    stmt_rows, ignored = db.build_wallet_statement(cash_acc, txns, transfers)
+    assert ignored == 2
+    assert stmt_rows[0]["entry_type"] == "Opening Balance / ओपनिंग बैलेंस"
+    assert stmt_rows[-1]["running_balance"] == Decimal("13100.00")
+
+    # Daily In/Out summary uses ph_transactions only (never transfers or ph_opening_balances)
+    class _FakeExec:
+        def __init__(self, data):
+            self.data = data
+
+    class _FakeQuery:
+        def __init__(self, data):
+            self._data = data
+
+        def select(self, *args, **kwargs):
+            return self
+
+        def eq(self, *args, **kwargs):
+            return self
+
+        def range(self, *args, **kwargs):
+            return self
+
+        def execute(self):
+            return _FakeExec(self._data)
+
+    class _FakeClient:
+        def table(self, name):
+            assert name == "ph_transactions"
+            return _FakeQuery([{"direction": "In", "amount": 2000}])
+
+    with patch("db.get_supabase", return_value=_FakeClient()):
+        daily = db.fetch_today_summary(date(2026, 12, 6))
+        assert daily["total_in"] == Decimal("2000.00")
+        assert daily["total_out"] == Decimal("0.00")
+
+
+def test_backfill_payment_mode_mapping() -> None:
+    accounts = _sample_accounts()
+    assert db.map_payment_mode_to_account_id("Cash", accounts) == "a_cash"
+    assert db.map_payment_mode_to_account_id("Bank", accounts) == "a_bank"
+    assert db.map_payment_mode_to_account_id("UPI", accounts) == "a_upi"
+    assert db.map_payment_mode_to_account_id("Other", accounts) == "a_other"
+    assert db.map_payment_mode_to_account_id(None, accounts) == "a_other"
+    assert db.map_payment_mode_to_account_id("Cheque", accounts) == "a_other"
+    assert db.get_default_cash_account_id(accounts) == "a_cash"
+
+
+def test_transfer_and_wallet_validation() -> None:
+    # Same wallet transfer must fail
+    with pytest.raises(ValueError):
+        db._validate_transfer_fields(date(2026, 12, 16), "a_cash", "a_cash", 500)
+
+    # Amount <= 0 must fail
+    with pytest.raises(ValueError):
+        db._validate_transfer_fields(date(2026, 12, 16), "a_cash", "a_bank", 0)
+    with pytest.raises(ValueError):
+        db._validate_transfer_fields(date(2026, 12, 16), "a_cash", "a_bank", -100)
+
+    # Valid transfer passes
+    iso_d, f_id, t_id, amt = db._validate_transfer_fields(
+        date(2026, 12, 16), "a_bank", "a_cash", 2500
+    )
+    assert (iso_d, f_id, t_id, amt) == ("2026-12-16", "a_bank", "a_cash", Decimal("2500.00"))
+
+    # Missing wallet on transaction must fail; valid wallet syncs payment_mode
+    cats = [{"id": "c1", "name": "Business / व्यापार", "direction_type": "Both", "is_active": True}]
+    with (
+        patch("db.fetch_categories", return_value=cats),
+        patch("db.fetch_accounts", return_value=_sample_accounts()),
+    ):
+        with pytest.raises(ValueError):
+            db._validate_txn_fields(
+                date(2026, 12, 16), "In", 500, "c1", account_id=None
+            )
+        _, _, acc_id, synced_mode = db._validate_txn_fields(
+            date(2026, 12, 16), "In", 500, "c1", account_id="a_upi"
+        )
+        assert acc_id == "a_upi"
+        assert synced_mode == "UPI"
+
+    # Deleting a wallet that has entries must fail
+    with patch("db.wallet_has_entries", return_value=True):
+        with pytest.raises(ValueError):
+            db.delete_account("a_cash")
 
 
 def test_auth_lockout_and_login() -> None:
@@ -256,6 +496,7 @@ def test_auth_lockout_and_login() -> None:
         patch("db.fetch_today_summary", return_value=fake_summary),
         patch("db.fetch_categories", return_value=fake_cats),
         patch("db.fetch_people", return_value=[]),
+        patch("db.fetch_accounts", return_value=_sample_accounts()),
         patch("db.fetch_recent_transactions", return_value=[]),
     ):
         at.run()
@@ -308,11 +549,14 @@ def test_quick_entry_and_person_required() -> None:
         ),
         patch("db.fetch_categories", side_effect=fake_fetch_cats),
         patch("db.fetch_people", return_value=fake_people),
+        patch("db.fetch_accounts", return_value=_sample_accounts()),
         patch("db.fetch_recent_transactions", return_value=[]),
         patch("db.insert_transaction", side_effect=fake_insert),
     ):
         at.run()
         assert not at.exception
+        # Defaults to Cash wallet
+        assert at.session_state["qe_account_id"] == "a_cash"
 
         at.selectbox(key="qe_category_id").set_value("c2")
         at.number_input(key="qe_amount").set_value(500.0)
@@ -323,12 +567,14 @@ def test_quick_entry_and_person_required() -> None:
         assert any("Person is required" in e.value for e in at.error)
 
         at.selectbox(key="qe_person_id").set_value("p1")
+        at.selectbox(key="qe_account_id").set_value("a_bank")
         at.text_input(key="qe_purpose").set_value("Shop cash taken")
         save_next_btn = [b for b in at.button if "Save & Add Next" in b.label][0]
         save_next_btn.click().run()
         assert not at.exception
         assert len(inserted) == 1
         assert inserted[0]["person_id"] == "p1"
+        assert inserted[0]["account_id"] == "a_bank"
         assert at.session_state["qe_amount"] is None
         assert at.session_state["qe_purpose"] == ""
 
@@ -350,6 +596,8 @@ def test_transactions_csv_and_excel_export() -> None:
             "category_name": "Business / व्यापार",
             "person_id": "p1",
             "person_name": "Ramesh",
+            "account_id": "a_cash",
+            "account_name": "Cash / नकद",
             "payment_mode": "Cash",
             "purpose": "Tea & snacks",
             "remarks": "",
@@ -362,6 +610,7 @@ def test_transactions_csv_and_excel_export() -> None:
         patch("db.fetch_entries_missing_person", return_value=[]),
         patch("db.fetch_categories", return_value=fake_cats),
         patch("db.fetch_people", return_value=fake_people),
+        patch("db.fetch_accounts", return_value=_sample_accounts()),
         patch("db.fetch_transactions", return_value=fake_txns),
     ):
         at.run()
@@ -373,8 +622,6 @@ def test_transactions_csv_and_excel_export() -> None:
         assert any("CSV" in lbl for lbl in labels)
         assert download_btns[0].proto.url
         assert download_btns[1].proto.url
-        csv_bytes = pd.DataFrame(fake_txns).to_csv(index=False).encode("utf-8-sig")
-        assert b"Tea & snacks" in csv_bytes
         assert len(at.dataframe) == 1
 
 
@@ -388,6 +635,7 @@ def test_backup_excel_and_json_export() -> None:
                 "amount": 500.0,
                 "category_id": "c1",
                 "person_id": None,
+                "account_id": "a_cash",
                 "payment_mode": "Cash",
                 "purpose": "Sale",
                 "remarks": None,
@@ -404,14 +652,16 @@ def test_backup_excel_and_json_export() -> None:
             }
         ],
         "ph_people": [],
-        "ph_opening_balances": [
+        "ph_opening_balances": [],
+        "ph_accounts": _sample_accounts(),
+        "ph_transfers": [
             {
-                "id": "ob1",
-                "person_id": "p1",
-                "kind": "Lena",
+                "id": "tr1",
+                "transfer_date": "2026-12-16",
+                "from_account_id": "a_bank",
+                "to_account_id": "a_cash",
                 "amount": 1000.0,
-                "as_of": "2026-12-16",
-                "remarks": "Old",
+                "remarks": "ATM",
                 "created_at": "2026-12-16T00:00:00Z",
             }
         ],
@@ -426,8 +676,8 @@ def test_backup_excel_and_json_export() -> None:
         labels = [b.label for b in download_btns]
         assert any("Excel" in lbl for lbl in labels)
         assert any("JSON" in lbl for lbl in labels)
+        assert len(at.metric) == 6
 
-        # Validate serialized JSON structure directly
         serialized = json.dumps(
             {
                 "exported_at_ist_date": db.get_ist_today().isoformat(),
@@ -442,6 +692,8 @@ def test_backup_excel_and_json_export() -> None:
             "ph_categories",
             "ph_people",
             "ph_opening_balances",
+            "ph_accounts",
+            "ph_transfers",
         }
 
 
@@ -454,6 +706,7 @@ def test_all_pages_render() -> None:
     fake_people = [
         {"id": "p1", "name": "Ramesh", "mobile": "9999999999", "person_type": "Staff", "is_active": True}
     ]
+    fake_accounts = _sample_accounts()
     fake_txns = [
         {
             "id": "tx1",
@@ -464,6 +717,8 @@ def test_all_pages_render() -> None:
             "category_name": db.CAT_COUNTER_NIKASI,
             "person_id": "p1",
             "person_name": "Ramesh",
+            "account_id": "a_cash",
+            "account_name": "Cash / नकद",
             "payment_mode": "Cash",
             "purpose": "Counter cash",
             "remarks": "",
@@ -482,14 +737,28 @@ def test_all_pages_render() -> None:
             "created_at": "2026-12-01T00:00:00Z",
         }
     ]
+    fake_transfers = [
+        {
+            "id": "tr1",
+            "transfer_date": "2026-12-16",
+            "from_account_id": "a_bank",
+            "to_account_id": "a_cash",
+            "from_account_name": "Bank / बैंक",
+            "to_account_name": "Cash / नकद",
+            "amount": 1000.0,
+            "remarks": "ATM",
+            "created_at": "2026-12-16T00:00:00Z",
+        }
+    ]
 
-    for page_file, patches in [
+    page_configs = [
         (
             "pages/transactions.py",
             [
                 patch("db.fetch_entries_missing_person", return_value=[]),
                 patch("db.fetch_categories", return_value=fake_cats),
                 patch("db.fetch_people", return_value=fake_people),
+                patch("db.fetch_accounts", return_value=fake_accounts),
                 patch("db.fetch_transactions", return_value=fake_txns),
             ],
         ),
@@ -507,7 +776,24 @@ def test_all_pages_render() -> None:
             [
                 patch("db.fetch_entries_missing_person", return_value=[]),
                 patch("db.fetch_people", return_value=fake_people),
+                patch("db.fetch_accounts", return_value=fake_accounts),
                 patch("db.fetch_counter_nikasi_entries", return_value=fake_txns),
+            ],
+        ),
+        (
+            "pages/wallets.py",
+            [
+                patch("db.fetch_accounts", return_value=fake_accounts),
+                patch("db.fetch_transactions", return_value=fake_txns),
+                patch("db.fetch_transfers", return_value=fake_transfers),
+                patch("db.wallet_has_entries", return_value=True),
+            ],
+        ),
+        (
+            "pages/transfer.py",
+            [
+                patch("db.fetch_accounts", return_value=fake_accounts),
+                patch("db.fetch_transfers", return_value=fake_transfers),
             ],
         ),
         (
@@ -528,25 +814,30 @@ def test_all_pages_render() -> None:
                         "ph_categories": fake_cats,
                         "ph_people": fake_people,
                         "ph_opening_balances": fake_obs,
+                        "ph_accounts": fake_accounts,
+                        "ph_transfers": fake_transfers,
                     },
                 )
             ],
         ),
-    ]:
+    ]
+
+    for page_file, patches in page_configs:
         at = AppTest.from_file(str(PROJECT_DIR / page_file), default_timeout=10)
         at.session_state["auth_logged_in"] = True
         with patches[0]:
-            if len(patches) > 1:
-                with patches[1]:
-                    if len(patches) > 2:
-                        with patches[2]:
-                            if len(patches) > 3:
-                                with patches[3]:
-                                    at.run()
-                            else:
-                                at.run()
-                    else:
-                        at.run()
-            else:
+            if len(patches) == 1:
                 at.run()
+            elif len(patches) == 2:
+                with patches[1]:
+                    at.run()
+            elif len(patches) == 3:
+                with patches[1], patches[2]:
+                    at.run()
+            elif len(patches) == 4:
+                with patches[1], patches[2], patches[3]:
+                    at.run()
+            elif len(patches) == 5:
+                with patches[1], patches[2], patches[3], patches[4]:
+                    at.run()
         assert not at.exception, f"Exception on {page_file}: {at.exception}"

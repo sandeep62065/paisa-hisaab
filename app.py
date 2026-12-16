@@ -54,6 +54,16 @@ pages = [
         icon="🏧",
     ),
     st.Page(
+        "pages/wallets.py",
+        title="Wallets / वॉलेट",
+        icon="👛",
+    ),
+    st.Page(
+        "pages/transfer.py",
+        title="Transfer / ट्रांसफर",
+        icon="🔁",
+    ),
+    st.Page(
         "pages/people.py",
         title="People / लोग",
         icon="👥",

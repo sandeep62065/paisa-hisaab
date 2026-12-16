@@ -28,7 +28,7 @@ def _apply_pending_resets() -> None:
     st.session_state.setdefault("qe_amount", None)
     st.session_state.setdefault("qe_category_id", None)
     st.session_state.setdefault("qe_person_id", "")
-    st.session_state.setdefault("qe_payment_mode", "Cash")
+    st.session_state.setdefault("qe_account_id", None)
     st.session_state.setdefault("qe_purpose", "")
     st.session_state.setdefault("qe_remarks", "")
     st.session_state.setdefault("qe_reset_mode", None)
@@ -42,13 +42,13 @@ def _apply_pending_resets() -> None:
         st.session_state["qe_txn_date"] = db.get_ist_today()
         st.session_state["qe_amount"] = None
         st.session_state["qe_person_id"] = ""
-        st.session_state["qe_payment_mode"] = "Cash"
+        st.session_state["qe_account_id"] = None
         st.session_state["qe_purpose"] = ""
         st.session_state["qe_remarks"] = ""
         st.session_state["qe_entry_nonce"] = str(uuid.uuid4())
         st.session_state["qe_reset_mode"] = None
     elif reset_mode == "next":
-        # Keep same date, direction, category, and payment mode for fast batch entry
+        # Keep same date, direction, category, and wallet for fast batch entry
         st.session_state["qe_amount"] = None
         st.session_state["qe_person_id"] = ""
         st.session_state["qe_purpose"] = ""
@@ -92,7 +92,7 @@ def render_recent_entries() -> None:
             "Amount / रकम": ui.format_inr(r.get("amount")),
             "Category / श्रेणी": r.get("category_name", ""),
             "Person / व्यक्ति": r.get("person_name", "") or "-",
-            "Mode / माध्यम": r.get("payment_mode", "Cash"),
+            "Wallet / वॉलेट": r.get("account_name") or r.get("payment_mode", "Cash"),
             "Purpose / विवरण": r.get("purpose") or "-",
         }
         for r in recent
@@ -141,8 +141,9 @@ def main() -> None:
     try:
         categories = db.fetch_categories(active_only=True, direction=current_dir)
         people = db.fetch_people(active_only=True)
+        accounts = db.fetch_accounts(active_only=True)
     except Exception as exc:
-        ui.show_friendly_error(exc, "Could not load categories or people")
+        ui.show_friendly_error(exc, "Could not load categories, people, or wallets")
         return
 
     if not categories:
@@ -152,10 +153,21 @@ def main() -> None:
         )
         return
 
+    if not accounts:
+        st.warning(
+            "No active wallets found. Please run `step3.sql` or activate a wallet on the Wallets page."
+        )
+        return
+
     cat_ids = [c["id"] for c in categories]
     cat_labels = {c["id"]: c["name"] for c in categories}
     if st.session_state.get("qe_category_id") not in cat_ids:
         st.session_state["qe_category_id"] = cat_ids[0]
+
+    account_ids = [a["id"] for a in accounts]
+    account_labels = {a["id"]: f"{a['name']} ({a['account_type']})" for a in accounts}
+    if st.session_state.get("qe_account_id") not in account_ids:
+        st.session_state["qe_account_id"] = db.get_default_cash_account_id(accounts)
 
     person_options = ["", ADD_NEW_PERSON_SENTINEL] + [p["id"] for p in people]
     person_labels = {
@@ -193,10 +205,11 @@ def main() -> None:
             key="qe_category_id",
         )
     with row2_col2:
-        payment_mode = st.selectbox(
-            "Payment Mode / माध्यम",
-            options=list(db.PAYMENT_MODES),
-            key="qe_payment_mode",
+        account_id = st.selectbox(
+            "Wallet * / वॉलेट *",
+            options=account_ids,
+            format_func=lambda aid: account_labels.get(aid, ""),
+            key="qe_account_id",
         )
 
     selected_cat_name = cat_labels.get(category_id, "")
@@ -313,7 +326,7 @@ def main() -> None:
                 amount=amount,
                 category_id=category_id,
                 person_id=person_selection or None,
-                payment_mode=payment_mode,
+                account_id=account_id,
                 purpose=purpose,
                 remarks=remarks,
             )

@@ -16,9 +16,17 @@ IST_TZ = ZoneInfo("Asia/Kolkata")
 
 PERSON_TYPES: tuple[str, ...] = ("Staff", "Family", "Party", "Friend", "Other")
 PAYMENT_MODES: tuple[str, ...] = ("Cash", "UPI", "Bank", "Other")
+ACCOUNT_TYPES: tuple[str, ...] = ("Cash", "Bank", "UPI", "Other")
 DIRECTION_TYPES: tuple[str, ...] = ("In", "Out", "Both")
 DIRECTIONS: tuple[str, ...] = ("In", "Out")
 OPENING_KINDS: tuple[str, ...] = ("Lena", "Dena")
+
+DEFAULT_WALLET_NAMES_BY_TYPE: dict[str, str] = {
+    "Cash": "Cash / नकद",
+    "Bank": "Bank / बैंक",
+    "UPI": "UPI",
+    "Other": "Other / अन्य",
+}
 
 CAT_ADVANCE_DIYA = "Advance Diya / एडवांस दिया"
 CAT_ADVANCE_WAPAS = "Advance Wapas / एडवांस वापस"
@@ -402,10 +410,10 @@ def _validate_txn_fields(
     direction: str,
     amount: Any,
     category_id: str | None,
-    payment_mode: str,
+    account_id: str | None = None,
     person_id: str | None = None,
-) -> tuple[str, Decimal, str]:
-    """Validate common transaction fields and return normalized values."""
+) -> tuple[str, Decimal, str, str]:
+    """Validate common transaction fields and return normalized values + synced payment_mode."""
     if not isinstance(txn_date, date):
         raise ValueError("Valid date is required / सही तारीख चुनें।")
     if direction not in DIRECTIONS:
@@ -413,8 +421,17 @@ def _validate_txn_fields(
     dec_amount = _to_decimal_amount(amount)
     if not category_id:
         raise ValueError("Category is required / कृपया श्रेणी चुनें।")
-    if payment_mode not in PAYMENT_MODES:
-        raise ValueError(f"Invalid payment mode: {payment_mode}")
+    if not (account_id or "").strip():
+        raise ValueError("Wallet is required / कृपया वॉलेट चुनें।")
+
+    accounts = {a["id"]: a for a in fetch_accounts(active_only=False)}
+    account = accounts.get(account_id.strip())
+    if account is None:
+        raise ValueError("Selected wallet was not found / चुना गया वॉलेट नहीं मिला।")
+
+    synced_mode = account.get("account_type", "Other")
+    if synced_mode not in PAYMENT_MODES:
+        synced_mode = "Other"
 
     categories = {c["id"]: c["name"] for c in fetch_categories(active_only=False)}
     cat_name = categories.get(category_id, "")
@@ -423,7 +440,7 @@ def _validate_txn_fields(
             f"Person is required for '{cat_name}'. / '{cat_name}' के लिए व्यक्ति चुनना जरूरी है।"
         )
 
-    return txn_date.isoformat(), dec_amount, payment_mode
+    return txn_date.isoformat(), dec_amount, account["id"], synced_mode
 
 
 def insert_transaction(
@@ -432,17 +449,18 @@ def insert_transaction(
     amount: Any,
     category_id: str,
     person_id: str | None = None,
+    account_id: str | None = None,
     payment_mode: str = "Cash",
     purpose: str | None = None,
     remarks: str | None = None,
 ) -> dict[str, Any]:
-    """Insert a new In/Out money transaction."""
-    iso_date, dec_amount, clean_mode = _validate_txn_fields(
+    """Insert a new In/Out money transaction (requiring a wallet and syncing payment_mode)."""
+    iso_date, dec_amount, clean_acc_id, synced_mode = _validate_txn_fields(
         txn_date=txn_date,
         direction=direction,
         amount=amount,
         category_id=category_id,
-        payment_mode=payment_mode,
+        account_id=account_id,
         person_id=person_id,
     )
     payload = {
@@ -451,7 +469,8 @@ def insert_transaction(
         "amount": float(dec_amount),
         "category_id": category_id,
         "person_id": person_id or None,
-        "payment_mode": clean_mode,
+        "account_id": clean_acc_id,
+        "payment_mode": synced_mode,
         "purpose": (purpose or "").strip() or None,
         "remarks": (remarks or "").strip() or None,
     }
@@ -468,17 +487,18 @@ def update_transaction(
     amount: Any,
     category_id: str,
     person_id: str | None = None,
+    account_id: str | None = None,
     payment_mode: str = "Cash",
     purpose: str | None = None,
     remarks: str | None = None,
 ) -> dict[str, Any]:
-    """Update an existing transaction."""
-    iso_date, dec_amount, clean_mode = _validate_txn_fields(
+    """Update an existing transaction (requiring a wallet and syncing payment_mode)."""
+    iso_date, dec_amount, clean_acc_id, synced_mode = _validate_txn_fields(
         txn_date=txn_date,
         direction=direction,
         amount=amount,
         category_id=category_id,
-        payment_mode=payment_mode,
+        account_id=account_id,
         person_id=person_id,
     )
     payload = {
@@ -487,7 +507,8 @@ def update_transaction(
         "amount": float(dec_amount),
         "category_id": category_id,
         "person_id": person_id or None,
-        "payment_mode": clean_mode,
+        "account_id": clean_acc_id,
+        "payment_mode": synced_mode,
         "purpose": (purpose or "").strip() or None,
         "remarks": (remarks or "").strip() or None,
     }
@@ -509,11 +530,12 @@ def delete_transaction(txn_id: str) -> None:
 
 
 def _attach_lookup_names(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Attach readable category_name and person_name to transaction rows."""
+    """Attach readable category_name, person_name, and account_name to transaction rows."""
     if not rows:
         return []
     categories = {c["id"]: c["name"] for c in fetch_categories(active_only=False)}
     people = {p["id"]: p["name"] for p in fetch_people(active_only=False)}
+    accounts = {a["id"]: a["name"] for a in fetch_accounts(active_only=False)}
 
     enriched: list[dict[str, Any]] = []
     for row in rows:
@@ -521,6 +543,12 @@ def _attach_lookup_names(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         item["category_name"] = categories.get(row.get("category_id"), "Unknown")
         pid = row.get("person_id")
         item["person_name"] = people.get(pid, "") if pid else ""
+        aid = row.get("account_id")
+        item["account_name"] = (
+            accounts.get(aid, row.get("payment_mode") or "Unknown")
+            if aid
+            else (row.get("payment_mode") or "Unknown")
+        )
         enriched.append(item)
     return enriched
 
@@ -532,6 +560,7 @@ def fetch_transactions(
     category_id: str | None = None,
     person_id: str | None = None,
     only_without_person: bool = False,
+    account_id: str | None = None,
     payment_mode: str | None = None,
     search_purpose: str | None = None,
 ) -> list[dict[str, Any]]:
@@ -557,6 +586,8 @@ def fetch_transactions(
             q = q.is_("person_id", "null")
         elif person_id:
             q = q.eq("person_id", person_id)
+        if account_id:
+            q = q.eq("account_id", account_id)
         if payment_mode in PAYMENT_MODES:
             q = q.eq("payment_mode", payment_mode)
         if search_purpose and search_purpose.strip():
@@ -629,6 +660,15 @@ def fetch_all_tables_for_backup() -> dict[str, list[dict[str, Any]]]:
         lambda: client.table("ph_opening_balances")
         .select("*")
         .order("as_of", desc=True)
+        .order("created_at", desc=True)
+    )
+    tables["ph_accounts"] = _fetch_all_paginated(
+        lambda: client.table("ph_accounts").select("*").order("name", desc=False)
+    )
+    tables["ph_transfers"] = _fetch_all_paginated(
+        lambda: client.table("ph_transfers")
+        .select("*")
+        .order("transfer_date", desc=True)
         .order("created_at", desc=True)
     )
     return tables
@@ -775,6 +815,7 @@ def fetch_counter_nikasi_entries(
     start_date: date | None = None,
     end_date: date | None = None,
     person_id: str | None = None,
+    account_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch Counter Nikasi Out entries only (paginated)."""
     categories = fetch_categories(active_only=False)
@@ -788,6 +829,7 @@ def fetch_counter_nikasi_entries(
         direction="Out",
         category_id=cn_cat["id"],
         person_id=person_id,
+        account_id=account_id,
     )
 
 
@@ -971,3 +1013,529 @@ def build_person_khata_ledger(
         key=lambda r: (str(r.get("txn_date", ""))[:10], str(r.get("created_at", "")))
     )
     return ledger_rows, purana_rows
+
+
+# ---------------------------------------------------------------------------
+# Wallets / Accounts (ph_accounts) & Transfers (ph_transfers) - Step 3
+# ---------------------------------------------------------------------------
+
+def _to_decimal_balance(amount: Any) -> Decimal:
+    """Validate and normalize a numeric opening balance to 2 decimal places."""
+    if amount is None or str(amount).strip() == "":
+        return Decimal("0.00")
+    try:
+        return Decimal(str(amount)).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValueError(
+            "Please enter a valid number for opening balance / कृपया सही रकम दर्ज करें।"
+        ) from exc
+
+
+def _parse_optional_date(value: Any) -> date | None:
+    """Parse a date, datetime, or ISO date string to date; return None if empty."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        cleaned = value.strip()[:10]
+        if not cleaned:
+            return None
+        return date.fromisoformat(cleaned)
+    return None
+
+
+def map_payment_mode_to_account_id(
+    payment_mode: str | None,
+    accounts: list[dict[str, Any]],
+) -> str | None:
+    """Map a legacy payment_mode ('Cash'/'Bank'/'UPI'/'Other') to a wallet id."""
+    if not accounts:
+        return None
+    mode = (payment_mode or "Other").strip()
+    if mode not in ACCOUNT_TYPES:
+        mode = "Other"
+
+    preferred_name = DEFAULT_WALLET_NAMES_BY_TYPE.get(mode, "")
+    for acc in accounts:
+        if acc.get("name") == preferred_name:
+            return acc["id"]
+    for acc in accounts:
+        if acc.get("account_type") == mode:
+            return acc["id"]
+    for acc in accounts:
+        if acc.get("account_type") == "Other":
+            return acc["id"]
+    return accounts[0]["id"]
+
+
+def get_default_cash_account_id(accounts: list[dict[str, Any]]) -> str | None:
+    """Return the default Cash wallet id (preferring active Cash wallet)."""
+    active = [a for a in accounts if a.get("is_active", True)]
+    pool = active or accounts
+    if not pool:
+        return None
+    return map_payment_mode_to_account_id("Cash", pool)
+
+
+def fetch_accounts(active_only: bool = True) -> list[dict[str, Any]]:
+    """Return wallets ordered alphabetically by name (paginated)."""
+    client = get_supabase()
+
+    def _build():
+        q = client.table("ph_accounts").select("*").order("name", desc=False)
+        if active_only:
+            q = q.eq("is_active", True)
+        return q
+
+    return _fetch_all_paginated(_build)
+
+
+def create_account(
+    name: str,
+    account_type: str = "Cash",
+    opening_balance: Any = 0,
+    opening_date: date | None = None,
+) -> dict[str, Any]:
+    """Insert a new wallet into ph_accounts."""
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise ValueError("Wallet name is required / वॉलेट का नाम जरूरी है।")
+    if account_type not in ACCOUNT_TYPES:
+        raise ValueError(f"Invalid account type: {account_type}")
+
+    dec_opening = _to_decimal_balance(opening_balance)
+    existing = fetch_accounts(active_only=False)
+    if any(a["name"].strip().lower() == clean_name.lower() for a in existing):
+        raise ValueError(
+            "A wallet with this name already exists / यह वॉलेट पहले से मौजूद है।"
+        )
+
+    payload = {
+        "name": clean_name,
+        "account_type": account_type,
+        "opening_balance": float(dec_opening),
+        "opening_date": opening_date.isoformat() if isinstance(opening_date, date) else None,
+        "is_active": True,
+    }
+    resp = get_supabase().table("ph_accounts").insert(payload).execute()
+    if not resp.data:
+        raise RuntimeError("Could not save wallet.")
+    return resp.data[0]
+
+
+def update_account(
+    account_id: str,
+    name: str,
+    account_type: str,
+    is_active: bool,
+) -> dict[str, Any]:
+    """Update wallet name, type, and active status."""
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise ValueError("Wallet name is required / वॉलेट का नाम जरूरी है।")
+    if account_type not in ACCOUNT_TYPES:
+        raise ValueError(f"Invalid account type: {account_type}")
+
+    existing = fetch_accounts(active_only=False)
+    if any(
+        a["id"] != account_id and a["name"].strip().lower() == clean_name.lower()
+        for a in existing
+    ):
+        raise ValueError(
+            "Another wallet with this name already exists / यह नाम पहले से मौजूद है।"
+        )
+
+    payload = {
+        "name": clean_name,
+        "account_type": account_type,
+        "is_active": bool(is_active),
+    }
+    resp = (
+        get_supabase()
+        .table("ph_accounts")
+        .update(payload)
+        .eq("id", account_id)
+        .execute()
+    )
+    if not resp.data:
+        raise RuntimeError("Could not update wallet.")
+    return resp.data[0]
+
+
+def set_account_opening_balance(
+    account_id: str,
+    opening_balance: Any,
+    opening_date: date | None,
+) -> dict[str, Any]:
+    """Update opening_balance and optional opening_date for a wallet."""
+    dec_opening = _to_decimal_balance(opening_balance)
+    payload = {
+        "opening_balance": float(dec_opening),
+        "opening_date": opening_date.isoformat() if isinstance(opening_date, date) else None,
+    }
+    resp = (
+        get_supabase()
+        .table("ph_accounts")
+        .update(payload)
+        .eq("id", account_id)
+        .execute()
+    )
+    if not resp.data:
+        raise RuntimeError("Could not update wallet opening balance.")
+    return resp.data[0]
+
+
+def set_account_active(account_id: str, is_active: bool) -> dict[str, Any]:
+    """Activate or deactivate a wallet."""
+    resp = (
+        get_supabase()
+        .table("ph_accounts")
+        .update({"is_active": bool(is_active)})
+        .eq("id", account_id)
+        .execute()
+    )
+    if not resp.data:
+        raise RuntimeError("Could not update wallet status.")
+    return resp.data[0]
+
+
+def wallet_has_entries(account_id: str) -> bool:
+    """Return True if any transaction or transfer references this wallet."""
+    client = get_supabase()
+    tx_resp = (
+        client.table("ph_transactions")
+        .select("id")
+        .eq("account_id", account_id)
+        .limit(1)
+        .execute()
+    )
+    if tx_resp.data:
+        return True
+
+    tr_resp = (
+        client.table("ph_transfers")
+        .select("id")
+        .or_(f"from_account_id.eq.{account_id},to_account_id.eq.{account_id}")
+        .limit(1)
+        .execute()
+    )
+    return bool(tr_resp.data)
+
+
+def delete_account(account_id: str) -> None:
+    """Delete a wallet only when it has no transactions or transfers."""
+    if wallet_has_entries(account_id):
+        raise ValueError(
+            "Cannot delete a wallet that has transactions or transfers. Please deactivate it instead. / "
+            "इस वॉलेट में एंट्री या ट्रांसफर मौजूद हैं, इसे हटाया नहीं जा सकता — कृपया निष्क्रिय करें।"
+        )
+    get_supabase().table("ph_accounts").delete().eq("id", account_id).execute()
+
+
+def _validate_transfer_fields(
+    transfer_date: date,
+    from_account_id: str | None,
+    to_account_id: str | None,
+    amount: Any,
+) -> tuple[str, str, str, Decimal]:
+    """Validate wallet transfer inputs."""
+    if not isinstance(transfer_date, date):
+        raise ValueError("Valid transfer date is required / सही तारीख चुनें।")
+    from_id = (from_account_id or "").strip()
+    to_id = (to_account_id or "").strip()
+    if not from_id or not to_id:
+        raise ValueError("Both From and To wallets are required / दोनों वॉलेट चुनें।")
+    if from_id == to_id:
+        raise ValueError(
+            "From Wallet and To Wallet must be different / दोनों वॉलेट अलग-अलग होने चाहिए।"
+        )
+    dec_amount = _to_decimal_amount(amount)
+    return transfer_date.isoformat(), from_id, to_id, dec_amount
+
+
+def fetch_transfers(
+    start_date: date | None = None,
+    end_date: date | None = None,
+    account_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch wallet transfers (paginated), newest first, with account names."""
+    client = get_supabase()
+
+    def _build():
+        q = (
+            client.table("ph_transfers")
+            .select("*")
+            .order("transfer_date", desc=True)
+            .order("created_at", desc=True)
+        )
+        if start_date is not None:
+            q = q.gte("transfer_date", start_date.isoformat())
+        if end_date is not None:
+            q = q.lte("transfer_date", end_date.isoformat())
+        if account_id:
+            q = q.or_(
+                f"from_account_id.eq.{account_id},to_account_id.eq.{account_id}"
+            )
+        return q
+
+    rows = _fetch_all_paginated(_build)
+    if not rows:
+        return []
+    accounts = {a["id"]: a["name"] for a in fetch_accounts(active_only=False)}
+    for row in rows:
+        row["from_account_name"] = accounts.get(row.get("from_account_id"), "Unknown")
+        row["to_account_name"] = accounts.get(row.get("to_account_id"), "Unknown")
+    return rows
+
+
+def create_transfer(
+    transfer_date: date,
+    from_account_id: str,
+    to_account_id: str,
+    amount: Any,
+    remarks: str | None = None,
+) -> dict[str, Any]:
+    """Insert a transfer between two different wallets."""
+    iso_date, from_id, to_id, dec_amount = _validate_transfer_fields(
+        transfer_date=transfer_date,
+        from_account_id=from_account_id,
+        to_account_id=to_account_id,
+        amount=amount,
+    )
+    payload = {
+        "transfer_date": iso_date,
+        "from_account_id": from_id,
+        "to_account_id": to_id,
+        "amount": float(dec_amount),
+        "remarks": (remarks or "").strip() or None,
+    }
+    resp = get_supabase().table("ph_transfers").insert(payload).execute()
+    if not resp.data:
+        raise RuntimeError("Could not save transfer.")
+    return resp.data[0]
+
+
+def update_transfer(
+    transfer_id: str,
+    transfer_date: date,
+    from_account_id: str,
+    to_account_id: str,
+    amount: Any,
+    remarks: str | None = None,
+) -> dict[str, Any]:
+    """Update an existing wallet transfer."""
+    iso_date, from_id, to_id, dec_amount = _validate_transfer_fields(
+        transfer_date=transfer_date,
+        from_account_id=from_account_id,
+        to_account_id=to_account_id,
+        amount=amount,
+    )
+    payload = {
+        "transfer_date": iso_date,
+        "from_account_id": from_id,
+        "to_account_id": to_id,
+        "amount": float(dec_amount),
+        "remarks": (remarks or "").strip() or None,
+    }
+    resp = (
+        get_supabase()
+        .table("ph_transfers")
+        .update(payload)
+        .eq("id", transfer_id)
+        .execute()
+    )
+    if not resp.data:
+        raise RuntimeError("Could not update transfer.")
+    return resp.data[0]
+
+
+def delete_transfer(transfer_id: str) -> None:
+    """Permanently delete a wallet transfer."""
+    get_supabase().table("ph_transfers").delete().eq("id", transfer_id).execute()
+
+
+def compute_wallet_balance(
+    account: dict[str, Any],
+    transactions: list[dict[str, Any]],
+    transfers: list[dict[str, Any]],
+    as_of_date: date | None = None,
+) -> dict[str, Decimal]:
+    """Compute wallet balance on a given date using the exact Step 3 balance rule.
+
+    balance = opening_balance + In - Out + transfers_in - transfers_out,
+    counting ONLY entries dated on or after opening_date (if set) and <= as_of_date.
+    ph_opening_balances entries are never included.
+    """
+    cutoff = as_of_date or get_ist_today()
+    account_id = account["id"]
+    opening_balance = _to_decimal_balance(account.get("opening_balance", 0))
+    opening_date = _parse_optional_date(account.get("opening_date"))
+
+    total_in = Decimal("0.00")
+    total_out = Decimal("0.00")
+    transfers_in = Decimal("0.00")
+    transfers_out = Decimal("0.00")
+
+    for tx in transactions:
+        if tx.get("account_id") != account_id:
+            continue
+        tx_date = _parse_optional_date(tx.get("txn_date"))
+        if tx_date is None or tx_date > cutoff:
+            continue
+        if opening_date is not None and tx_date < opening_date:
+            continue
+        amt = Decimal(str(tx["amount"])).quantize(Decimal("0.01"))
+        if tx.get("direction") == "In":
+            total_in += amt
+        elif tx.get("direction") == "Out":
+            total_out += amt
+
+    for tr in transfers:
+        tr_date = _parse_optional_date(tr.get("transfer_date"))
+        if tr_date is None or tr_date > cutoff:
+            continue
+        if opening_date is not None and tr_date < opening_date:
+            continue
+        amt = Decimal(str(tr["amount"])).quantize(Decimal("0.01"))
+        if tr.get("to_account_id") == account_id:
+            transfers_in += amt
+        if tr.get("from_account_id") == account_id:
+            transfers_out += amt
+
+    balance = opening_balance + total_in - total_out + transfers_in - transfers_out
+    return {
+        "opening_balance": opening_balance,
+        "total_in": total_in,
+        "total_out": total_out,
+        "transfers_in": transfers_in,
+        "transfers_out": transfers_out,
+        "balance": balance,
+    }
+
+
+def build_wallet_statement(
+    account: dict[str, Any],
+    transactions: list[dict[str, Any]],
+    transfers: list[dict[str, Any]],
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """Build chronological wallet statement with running balance and date filters.
+
+    Returns (statement_rows, ignored_before_opening_count).
+    """
+    account_id = account["id"]
+    opening_balance = _to_decimal_balance(account.get("opening_balance", 0))
+    opening_date = _parse_optional_date(account.get("opening_date"))
+
+    raw_items: list[dict[str, Any]] = []
+    ignored_before = 0
+
+    for tx in transactions:
+        if tx.get("account_id") != account_id:
+            continue
+        tx_date = _parse_optional_date(tx.get("txn_date"))
+        if tx_date is None:
+            continue
+        if opening_date is not None and tx_date < opening_date:
+            ignored_before += 1
+            continue
+
+        amt = Decimal(str(tx["amount"])).quantize(Decimal("0.01"))
+        direction = tx.get("direction", "")
+        delta = amt if direction == "In" else -amt
+        details_parts = [p for p in (tx.get("person_name"), tx.get("purpose"), tx.get("remarks")) if p]
+        raw_items.append(
+            {
+                "entry_date": tx_date.isoformat(),
+                "sort_priority": 1,
+                "created_at": str(tx.get("created_at", "")),
+                "entry_type": f"{direction} ({tx.get('category_name', '')})",
+                "credit": amt if direction == "In" else Decimal("0.00"),
+                "debit": amt if direction == "Out" else Decimal("0.00"),
+                "delta": delta,
+                "details": " | ".join(details_parts) if details_parts else "-",
+            }
+        )
+
+    for tr in transfers:
+        from_id = tr.get("from_account_id")
+        to_id = tr.get("to_account_id")
+        if account_id not in (from_id, to_id):
+            continue
+        tr_date = _parse_optional_date(tr.get("transfer_date"))
+        if tr_date is None:
+            continue
+        if opening_date is not None and tr_date < opening_date:
+            ignored_before += 1
+            continue
+
+        amt = Decimal(str(tr["amount"])).quantize(Decimal("0.01"))
+        is_in = to_id == account_id
+        other_name = (
+            tr.get("from_account_name", "Unknown")
+            if is_in
+            else tr.get("to_account_name", "Unknown")
+        )
+        label = f"Transfer In from {other_name}" if is_in else f"Transfer Out to {other_name}"
+        raw_items.append(
+            {
+                "entry_date": tr_date.isoformat(),
+                "sort_priority": 2,
+                "created_at": str(tr.get("created_at", "")),
+                "entry_type": label,
+                "credit": amt if is_in else Decimal("0.00"),
+                "debit": amt if not is_in else Decimal("0.00"),
+                "delta": amt if is_in else -amt,
+                "details": tr.get("remarks") or "-",
+            }
+        )
+
+    raw_items.sort(
+        key=lambda item: (item["entry_date"], item["sort_priority"], item["created_at"])
+    )
+
+    running = opening_balance
+    full_rows: list[dict[str, Any]] = []
+    if opening_balance != Decimal("0.00") or opening_date is not None:
+        full_rows.append(
+            {
+                "entry_date": opening_date.isoformat() if opening_date else "",
+                "entry_type": "Opening Balance / ओपनिंग बैलेंस",
+                "credit": opening_balance if opening_balance > 0 else Decimal("0.00"),
+                "debit": -opening_balance if opening_balance < 0 else Decimal("0.00"),
+                "running_balance": running,
+                "details": (
+                    f"Cut-off from {opening_date.strftime('%d-%m-%Y')}"
+                    if opening_date
+                    else "Starting balance"
+                ),
+            }
+        )
+
+    for item in raw_items:
+        running += item["delta"]
+        full_rows.append(
+            {
+                "entry_date": item["entry_date"],
+                "entry_type": item["entry_type"],
+                "credit": item["credit"],
+                "debit": item["debit"],
+                "running_balance": running,
+                "details": item["details"],
+            }
+        )
+
+    filtered: list[dict[str, Any]] = []
+    for row in full_rows:
+        row_d = _parse_optional_date(row.get("entry_date"))
+        if start_date is not None and (row_d is None or row_d < start_date):
+            continue
+        if end_date is not None and (row_d is not None and row_d > end_date):
+            continue
+        filtered.append(row)
+
+    return filtered, ignored_before
