@@ -21,6 +21,7 @@ if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
 import db  # noqa: E402
+import importer  # noqa: E402
 import ui  # noqa: E402
 
 
@@ -100,6 +101,7 @@ def test_excel_builder_and_null_columns() -> None:
             "ph_opening_balances": df_empty,
             "ph_accounts": df_empty,
             "ph_transfers": df_empty,
+            "ph_import_batches": df_empty,
         }
     )
     wb = openpyxl.load_workbook(io.BytesIO(raw))
@@ -110,6 +112,7 @@ def test_excel_builder_and_null_columns() -> None:
         "ph_opening_balances",
         "ph_accounts",
         "ph_transfers",
+        "ph_import_batches",
     ]
     assert wb["ph_transactions"]["B2"].value == 125000.0
 
@@ -665,6 +668,7 @@ def test_backup_excel_and_json_export() -> None:
                 "created_at": "2026-12-16T00:00:00Z",
             }
         ],
+        "ph_import_batches": [],
     }
     at = AppTest.from_file(str(PROJECT_DIR / "pages/backup.py"), default_timeout=10)
     at.session_state["auth_logged_in"] = True
@@ -676,7 +680,7 @@ def test_backup_excel_and_json_export() -> None:
         labels = [b.label for b in download_btns]
         assert any("Excel" in lbl for lbl in labels)
         assert any("JSON" in lbl for lbl in labels)
-        assert len(at.metric) == 6
+        assert len(at.metric) == 7
 
         serialized = json.dumps(
             {
@@ -694,6 +698,7 @@ def test_backup_excel_and_json_export() -> None:
             "ph_opening_balances",
             "ph_accounts",
             "ph_transfers",
+            "ph_import_batches",
         }
 
 
@@ -797,6 +802,15 @@ def test_all_pages_render() -> None:
             ],
         ),
         (
+            "pages/import_data.py",
+            [
+                patch("db.fetch_categories", return_value=fake_cats),
+                patch("db.fetch_people", return_value=fake_people),
+                patch("db.fetch_accounts", return_value=fake_accounts),
+                patch("db.fetch_import_batches", return_value=[]),
+            ],
+        ),
+        (
             "pages/people.py",
             [patch("db.fetch_people", return_value=fake_people)],
         ),
@@ -816,6 +830,7 @@ def test_all_pages_render() -> None:
                         "ph_opening_balances": fake_obs,
                         "ph_accounts": fake_accounts,
                         "ph_transfers": fake_transfers,
+                        "ph_import_batches": [],
                     },
                 )
             ],
@@ -841,3 +856,203 @@ def test_all_pages_render() -> None:
                 with patches[1], patches[2], patches[3], patches[4]:
                     at.run()
         assert not at.exception, f"Exception on {page_file}: {at.exception}"
+
+
+def test_import_parsing_and_validation() -> None:
+    today = date(2026, 12, 17)
+    assert importer.parse_import_date("16-12-2026", today_ist=today) == date(2026, 12, 16)
+    assert importer.parse_import_date("16/12/2026", today_ist=today) == date(2026, 12, 16)
+    assert importer.parse_import_date("2026-12-16", today_ist=today) == date(2026, 12, 16)
+    assert importer.parse_import_date(pd.Timestamp("2026-12-17"), today_ist=today) == today
+    with pytest.raises(ValueError):
+        importer.parse_import_date("18-12-2026", today_ist=today)  # future
+    with pytest.raises(ValueError):
+        importer.parse_import_date("bad-date", today_ist=today)
+
+    assert importer.parse_import_direction("in") == "In"
+    assert importer.parse_import_direction("  OUT ") == "Out"
+    assert importer.parse_import_direction("आया") == "In"
+    assert importer.parse_import_direction("गया") == "Out"
+    with pytest.raises(ValueError):
+        importer.parse_import_direction("Transfer")
+
+    cats = [
+        {"id": "c1", "name": "Business / व्यापार", "direction_type": "Both", "is_active": True},
+        {"id": "c2", "name": "Ghar Kharch / घर खर्च", "direction_type": "Out", "is_active": True},
+        {"id": "c3", "name": db.CAT_UDHAAR_DIYA, "direction_type": "Out", "is_active": True},
+    ]
+    people = [{"id": "p1", "name": "Ramesh Kumar", "person_type": "Staff", "is_active": True}]
+    accounts = _sample_accounts()
+
+    # Template Excel generation includes Entries + Instructions
+    tpl_bytes = importer.build_import_template_bytes(cats, accounts)
+    wb = openpyxl.load_workbook(io.BytesIO(tpl_bytes))
+    assert wb.sheetnames == ["Entries", "Instructions"]
+
+    # Case & extra-space name matching + every validation rule
+    df = pd.DataFrame(
+        [
+            # OK: fuzzy case/spaces, blank wallet -> default Cash
+            {"Date": "16-12-2026", "In/Out": "आया", "Amount": "1,500", "Category": "  business   /   व्यापार ", "Person": "  ramesh   kumar ", "Wallet": "", "Purpose": "Sale", "Remarks": ""},
+            # ERROR: negative amount
+            {"Date": "16-12-2026", "In/Out": "Out", "Amount": -50, "Category": "Ghar Kharch / घर खर्च", "Person": "", "Wallet": "upi", "Purpose": "Bad", "Remarks": ""},
+            # ERROR: direction mismatch (Ghar Kharch is Out only)
+            {"Date": "16-12-2026", "In/Out": "In", "Amount": 100, "Category": "Ghar Kharch / घर खर्च", "Person": "", "Wallet": "Cash / नकद", "Purpose": "Mismatch", "Remarks": ""},
+            # ERROR: person required for Udhaar Diya
+            {"Date": "16-12-2026", "In/Out": "गया", "Amount": 500, "Category": db.CAT_UDHAAR_DIYA, "Person": "", "Wallet": "Cash / नकद", "Purpose": "Loan", "Remarks": ""},
+            # ERROR: unknown person when auto_create_people=False
+            {"Date": "16-12-2026", "In/Out": "Out", "Amount": 200, "Category": "Ghar Kharch / घर खर्च", "Person": "New Guy", "Wallet": "  bank /  बैंक ", "Purpose": "Tea", "Remarks": ""},
+            # ERROR: unknown wallet
+            {"Date": "16-12-2026", "In/Out": "Out", "Amount": 200, "Category": "Ghar Kharch / घर खर्च", "Person": "", "Wallet": "Unknown Wallet", "Purpose": "Tea", "Remarks": ""},
+        ]
+    )
+
+    res = importer.analyze_import_rows(
+        df, cats, people, accounts, existing_transactions=[], auto_create_people=False, today_ist=today
+    )
+    assert res["ok_count"] == 1
+    assert res["error_count"] == 5
+    assert res["rows"][0]["account_id"] == "a_cash"
+    assert res["rows"][0]["person_id"] == "p1"
+    assert res["rows"][0]["direction"] == "In"
+    assert res["rows"][0]["amount"] == Decimal("1500.00")
+
+    # Error rows Excel downloadable
+    err_xlsx = importer.build_error_rows_excel(res["rows"])
+    err_wb = openpyxl.load_workbook(io.BytesIO(err_xlsx))
+    assert err_wb["Errors"].max_row == 6  # header + 5 error rows
+
+    # When auto_create_people=True, 'New Guy' becomes OK & listed in new_people
+    res_auto = importer.analyze_import_rows(
+        df, cats, people, accounts, existing_transactions=[], auto_create_people=True, today_ist=today
+    )
+    assert res_auto["ok_count"] == 2
+    assert res_auto["new_people"] == ["New Guy"]
+
+
+def test_import_duplicates_opening_date_and_all_or_nothing() -> None:
+    today = date(2026, 12, 17)
+    cats = [{"id": "c1", "name": "Business / व्यापार", "direction_type": "Both", "is_active": True}]
+    people = [{"id": "p1", "name": "Ramesh", "person_type": "Staff", "is_active": True}]
+    accounts = _sample_accounts()  # Cash has opening_date = 2026-12-01
+    existing = [
+        {
+            "id": "tx_old",
+            "txn_date": "2026-12-10",
+            "direction": "In",
+            "amount": 500.0,
+            "person_id": "p1",
+            "purpose": "Shop Sale",
+        }
+    ]
+    df = pd.DataFrame(
+        [
+            # Duplicate of existing
+            {"Date": "10/12/2026", "In/Out": "In", "Amount": 500, "Category": "Business / व्यापार", "Person": "ramesh", "Wallet": "Cash / नकद", "Purpose": "  shop sale ", "Remarks": ""},
+            # Dated before Cash opening_date (2026-12-01) -> OK + before_opening_date warning!
+            {"Date": "2026-11-25", "In/Out": "In", "Amount": 300, "Category": "Business / व्यापार", "Person": "New Person", "Wallet": "Cash / नकद", "Purpose": "Old cash", "Remarks": ""},
+        ]
+    )
+
+    analysis = importer.analyze_import_rows(
+        df, cats, people, accounts, existing_transactions=existing, auto_create_people=True, today_ist=today
+    )
+    assert analysis["duplicate_count"] == 1
+    assert analysis["ok_count"] == 1
+    assert analysis["before_opening_count"] == 1
+    assert analysis["rows"][1]["before_opening_date"] is True
+
+    # All-or-nothing rollback test: simulate failure during bulk_insert_transactions
+    with (
+        patch("db.create_person", return_value={"id": "p_new", "name": "New Person"}) as m_cp,
+        patch("db.create_import_batch", return_value={"id": "b_1"}) as m_cb,
+        patch("db.bulk_insert_transactions", side_effect=RuntimeError("DB write failed")),
+        patch("db.delete_import_batch_record") as m_del_batch,
+        patch("db.delete_people_by_ids") as m_del_ppl,
+    ):
+        with pytest.raises(RuntimeError):
+            importer.execute_import_batch("test.xlsx", analysis, include_duplicates=False)
+        m_cp.assert_called_once()
+        m_cb.assert_called_once()
+        m_del_batch.assert_called_once_with("b_1")
+        m_del_ppl.assert_called_once_with(["p_new"])
+
+    # Successful import tags batch_id and respects include_duplicates flag
+    with (
+        patch("db.create_person", return_value={"id": "p_new", "name": "New Person"}),
+        patch("db.create_import_batch", return_value={"id": "b_2"}) as m_cb2,
+        patch("db.bulk_insert_transactions", return_value=[{"id": "x"}]) as m_bulk,
+    ):
+        out = importer.execute_import_batch("test.xlsx", analysis, include_duplicates=False)
+        assert out["rows_imported"] == 1
+        assert out["rows_skipped"] == 1
+        assert m_bulk.call_args[0][0][0]["import_batch_id"] == "b_2"
+        assert m_cb2.call_args.kwargs["rows_imported"] == 1
+
+
+def test_import_undo_rules() -> None:
+    batch_ok = {
+        "id": "b1",
+        "file_name": "entries.xlsx",
+        "rows_total": 2,
+        "rows_imported": 2,
+        "rows_skipped": 0,
+        "status": "Imported",
+    }
+    untouched_rows = [
+        {"id": "t1", "import_batch_id": "b1", "updated_at": None},
+        {"id": "t2", "import_batch_id": "b1", "updated_at": None},
+    ]
+
+    # Edited row blocks undo
+    edited_rows = [
+        {"id": "t1", "import_batch_id": "b1", "updated_at": "2026-12-17T01:00:00Z"},
+        {"id": "t2", "import_batch_id": "b1", "updated_at": None},
+    ]
+    with (
+        patch("db.fetch_import_batches", return_value=[batch_ok]),
+        patch("db.fetch_batch_transactions", return_value=edited_rows),
+    ):
+        with pytest.raises(ValueError, match="edited"):
+            db.undo_import_batch("b1")
+
+    # Missing/deleted row blocks undo
+    with (
+        patch("db.fetch_import_batches", return_value=[batch_ok]),
+        patch("db.fetch_batch_transactions", return_value=[untouched_rows[0]]),
+    ):
+        with pytest.raises(ValueError, match="expected 2"):
+            db.undo_import_batch("b1")
+
+    # Untouched batch succeeds
+    class _FakeResp:
+        def __init__(self, data):
+            self.data = data
+
+    class _FakeTable:
+        def __init__(self, name):
+            self.name = name
+
+        def delete(self):
+            return self
+
+        def update(self, *args, **kwargs):
+            return self
+
+        def eq(self, *args, **kwargs):
+            return self
+
+        def execute(self):
+            return _FakeResp([{"id": "b1", "status": "Undone"}])
+
+    class _FakeClient:
+        def table(self, name):
+            return _FakeTable(name)
+
+    with (
+        patch("db.fetch_import_batches", return_value=[batch_ok]),
+        patch("db.fetch_batch_transactions", return_value=untouched_rows),
+        patch("db.get_supabase", return_value=_FakeClient()),
+    ):
+        res = db.undo_import_batch("b1")
+        assert res["status"] == "Undone"

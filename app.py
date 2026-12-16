@@ -64,6 +64,11 @@ pages = [
         icon="🔁",
     ),
     st.Page(
+        "pages/import_data.py",
+        title="Import / इम्पोर्ट",
+        icon="📥",
+    ),
+    st.Page(
         "pages/people.py",
         title="People / लोग",
         icon="👥",

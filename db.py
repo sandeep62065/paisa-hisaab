@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import urlsplit
@@ -473,6 +473,7 @@ def insert_transaction(
         "payment_mode": synced_mode,
         "purpose": (purpose or "").strip() or None,
         "remarks": (remarks or "").strip() or None,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     resp = get_supabase().table("ph_transactions").insert(payload).execute()
     if not resp.data:
@@ -511,6 +512,7 @@ def update_transaction(
         "payment_mode": synced_mode,
         "purpose": (purpose or "").strip() or None,
         "remarks": (remarks or "").strip() or None,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     resp = (
         get_supabase()
@@ -669,6 +671,11 @@ def fetch_all_tables_for_backup() -> dict[str, list[dict[str, Any]]]:
         lambda: client.table("ph_transfers")
         .select("*")
         .order("transfer_date", desc=True)
+        .order("created_at", desc=True)
+    )
+    tables["ph_import_batches"] = _fetch_all_paginated(
+        lambda: client.table("ph_import_batches")
+        .select("*")
         .order("created_at", desc=True)
     )
     return tables
@@ -1539,3 +1546,124 @@ def build_wallet_statement(
         filtered.append(row)
 
     return filtered, ignored_before
+
+
+# ---------------------------------------------------------------------------
+# Import Batches (ph_import_batches) - Step 4
+# ---------------------------------------------------------------------------
+
+def fetch_import_batches() -> list[dict[str, Any]]:
+    """Fetch import batches ordered newest first (paginated)."""
+    client = get_supabase()
+    return _fetch_all_paginated(
+        lambda: client.table("ph_import_batches")
+        .select("*")
+        .order("created_at", desc=True)
+    )
+
+
+def fetch_batch_transactions(batch_id: str) -> list[dict[str, Any]]:
+    """Fetch all transactions belonging to a given import_batch_id (paginated)."""
+    client = get_supabase()
+    return _fetch_all_paginated(
+        lambda: client.table("ph_transactions")
+        .select("*")
+        .eq("import_batch_id", batch_id)
+    )
+
+
+def create_import_batch(
+    file_name: str,
+    rows_total: int,
+    rows_imported: int,
+    rows_skipped: int,
+) -> dict[str, Any]:
+    """Create a ph_import_batches record."""
+    payload = {
+        "file_name": (file_name or "import").strip() or "import",
+        "rows_total": int(rows_total),
+        "rows_imported": int(rows_imported),
+        "rows_skipped": int(rows_skipped),
+        "status": "Imported",
+    }
+    resp = get_supabase().table("ph_import_batches").insert(payload).execute()
+    if not resp.data:
+        raise RuntimeError("Could not create import batch record.")
+    return resp.data[0]
+
+
+def bulk_insert_transactions(payloads: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Insert multiple transactions atomically in one request."""
+    if not payloads:
+        return []
+    resp = get_supabase().table("ph_transactions").insert(payloads).execute()
+    if not resp.data or len(resp.data) != len(payloads):
+        raise RuntimeError("Bulk transaction insert did not save all rows.")
+    return resp.data
+
+
+def delete_people_by_ids(person_ids: list[str]) -> None:
+    """Delete auto-created people rows during rollback."""
+    if not person_ids:
+        return
+    get_supabase().table("ph_people").delete().in_("id", person_ids).execute()
+
+
+def delete_import_batch_record(batch_id: str) -> None:
+    """Delete transactions for a batch (if any) and the batch header during rollback."""
+    client = get_supabase()
+    client.table("ph_transactions").delete().eq("import_batch_id", batch_id).execute()
+    client.table("ph_import_batches").delete().eq("id", batch_id).execute()
+
+
+def undo_import_batch(batch_id: str) -> dict[str, Any]:
+    """Undo an import batch unless any row was edited, deleted, or locked later."""
+    batches = fetch_import_batches()
+    batch = next((b for b in batches if b["id"] == batch_id), None)
+    if batch is None:
+        raise ValueError("Import batch not found. / यह इम्पोर्ट बैच नहीं मिला।")
+    if batch.get("status") != "Imported":
+        raise ValueError(
+            "This import batch is already undone. / यह इम्पोर्ट पहले ही वापस लिया जा चुका है।"
+        )
+
+    batch_rows = fetch_batch_transactions(batch_id)
+    expected_count = int(batch.get("rows_imported", 0))
+
+    edited_rows = [r for r in batch_rows if r.get("updated_at") is not None]
+    if edited_rows:
+        raise ValueError(
+            f"Cannot undo: {len(edited_rows)} row(s) from this import were edited later. / "
+            f"इस इम्पोर्ट की {len(edited_rows)} एंट्री बाद में बदली जा चुकी हैं, इसलिए Undo नहीं हो सकता।"
+        )
+
+    locked_rows = [r for r in batch_rows if r.get("is_locked")]
+    if locked_rows:
+        raise ValueError(
+            f"Cannot undo: {len(locked_rows)} row(s) from this import are locked. / "
+            f"इस इम्पोर्ट की {len(locked_rows)} एंट्री लॉक हैं, इसलिए Undo नहीं हो सकता।"
+        )
+
+    if len(batch_rows) != expected_count:
+        raise ValueError(
+            f"Cannot undo: expected {expected_count} row(s), found {len(batch_rows)} "
+            "(some rows were deleted or modified later). / "
+            "कुछ एंट्री बाद में हटाई या बदली जा चुकी हैं, इसलिए Undo नहीं हो सकता।"
+        )
+
+    client = get_supabase()
+    client.table("ph_transactions").delete().eq("import_batch_id", batch_id).execute()
+    resp = (
+        client.table("ph_import_batches")
+        .update(
+            {
+                "status": "Undone",
+                "undone_at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+        .eq("id", batch_id)
+        .execute()
+    )
+    if not resp.data:
+        raise RuntimeError("Could not mark import batch as Undone.")
+    return resp.data[0]

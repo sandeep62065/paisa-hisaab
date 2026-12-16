@@ -72,3 +72,19 @@
 - Quick Entry, Transactions (filters + edit), Counter Nikasi: Wallet dropdown (default Cash), wallet filter on Transactions, entries without a wallet disallowed.
 - Backup (Excel + JSON): include `ph_accounts` and `ph_transfers`.
 - Add pytest tests for balance rule, backfill mapping, and validation; run full test suite; update docs/checklists, commit `"Step 3 wallets"` with tag `step3-wallets`, and provide Verification Report + manual test plan.
+
+---
+
+## Step 4 Import
+- Re-read `docs/PROMPT_LOG.md` and all `docs/CHECKLIST_*.md`, re-run tests, verify clean git, tag `before-import`; show plan, file list, and `step4.sql` and wait for OK.
+- Database (`step4.sql`, additive only, safe to run twice, RLS enabled, no data deleted):
+  - `ph_import_batches` (`id`, `created_at`, `file_name`, `rows_total`, `rows_imported`, `rows_skipped`, `status`, `undone_at`).
+  - Add nullable `import_batch_id` (references `ph_import_batches`) and `updated_at` to `ph_transactions`.
+- New page **Import / इम्पोर्ट**:
+  - Template Excel download (`Entries` with 2 sample rows + `Instructions` live from DB in Hindi + English).
+  - Upload `.xlsx` or `.csv` (max 2000 rows); accept Excel dates or `dd-mm-yyyy`/`dd/mm/yyyy`/`yyyy-mm-dd`; direction `In`/`Out`/`आया`/`गया`; case & space-insensitive name matching.
+  - Step 1 Preview (nothing saved yet): `OK` / `ERROR` / `POSSIBLE DUPLICATE`, counts + Total In/Out, download error rows Excel, wallet opening-date warning, optional auto-create missing people (`Other`, listed first), optional override for duplicates.
+  - Step 2 Confirm: required backup checkbox + `"Import N rows"` all-or-nothing save tagged with batch id. Never touches `ph_opening_balances`.
+  - Import History + `"Undo this import"` (with confirmation), blocked if any row was edited, deleted, or locked later.
+- Backup (Excel + JSON): include `ph_import_batches`.
+- Add pytest tests for date/direction parsing, name matching, validation rules, duplicates, all-or-nothing rollback, wallet opening-date warning, and undo rules; run full suite; commit `"Step 4 import"` and tag `step4-import` locally (do not push without permission); provide Verification Report + 8-row manual test plan.

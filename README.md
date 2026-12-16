@@ -12,12 +12,15 @@ A simple, fast, mobile- and laptop-friendly **personal & business money In/Out r
 - `schema.sql` — Full SQL schema for fresh setup (`ph_people`, `ph_categories`, `ph_accounts`, `ph_transactions`, `ph_opening_balances`, `ph_transfers`, default data, RLS).
 - `step2.sql` — Safe incremental Step 2 SQL migration.
 - `step3.sql` — Safe incremental Step 3 SQL migration (Wallets, `account_id` backfill, Transfers).
+- `step4.sql` — Safe incremental Step 4 SQL migration (Excel/CSV import batches & undo support).
+- `importer.py` — Excel/CSV import parsing, validation, duplicate detection, and batch undo logic.
 - `pages/quick_entry.py` — **Quick Entry / तेज़ एंट्री** (main fast notebook-entry screen).
 - `pages/transactions.py` — **Transactions / सभी एंट्री** (filters, totals, edit/delete, Excel & CSV export).
 - `pages/khata.py` — **Khata / उधार खाता** (Lena/Dena balances, date-wise history, opening balances).
 - `pages/counter_nikasi.py` — **Counter Nikasi / काउंटर निकासी** (person-wise counter withdrawals report).
 - `pages/wallets.py` — **Wallets / वॉलेट** (balances as-on date, statements, cash check, opening balance, wallet management).
 - `pages/transfer.py` — **Transfer / ट्रांसफर** (wallet-to-wallet transfers).
+- `pages/import_data.py` — **Import / इम्पोर्ट** (Excel/CSV batch import with preview and undo).
 - `pages/people.py` — **People / लोग** (add, edit, activate/deactivate people).
 - `pages/categories.py` — **Categories / श्रेणियाँ** (add, edit, activate/deactivate categories).
 - `pages/backup.py` — **Backup / बैकअप** (one-click multi-sheet Excel & JSON backup).

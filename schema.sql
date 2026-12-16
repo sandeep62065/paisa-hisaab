@@ -35,6 +35,22 @@ CREATE TABLE IF NOT EXISTS ph_accounts (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- 3b. Import Batches table (Step 4)
+CREATE TABLE IF NOT EXISTS ph_import_batches (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    file_name text NOT NULL CHECK (length(btrim(file_name)) > 0),
+    rows_total integer NOT NULL CHECK (rows_total >= 0),
+    rows_imported integer NOT NULL CHECK (rows_imported >= 0),
+    rows_skipped integer NOT NULL CHECK (rows_skipped >= 0),
+    status text NOT NULL DEFAULT 'Imported'
+        CHECK (status IN ('Imported', 'Undone')),
+    undone_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS idx_ph_import_batches_created_at
+    ON ph_import_batches (created_at DESC);
+
 -- 4. Transactions table (Money coming In and going Out)
 CREATE TABLE IF NOT EXISTS ph_transactions (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -44,11 +60,13 @@ CREATE TABLE IF NOT EXISTS ph_transactions (
     category_id uuid NOT NULL REFERENCES ph_categories(id) ON DELETE RESTRICT,
     person_id uuid REFERENCES ph_people(id) ON DELETE SET NULL,
     account_id uuid REFERENCES ph_accounts(id) ON DELETE RESTRICT,
+    import_batch_id uuid REFERENCES ph_import_batches(id) ON DELETE SET NULL,
     payment_mode text NOT NULL DEFAULT 'Cash'
         CHECK (payment_mode IN ('Cash', 'UPI', 'Bank', 'Other')),
     purpose text,
     remarks text,
-    created_at timestamptz NOT NULL DEFAULT now()
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz
 );
 
 -- Helpful indexes for fast filtering and sorting
@@ -62,6 +80,8 @@ CREATE INDEX IF NOT EXISTS idx_ph_transactions_person_id
     ON ph_transactions (person_id);
 CREATE INDEX IF NOT EXISTS idx_ph_transactions_account_id
     ON ph_transactions (account_id);
+CREATE INDEX IF NOT EXISTS idx_ph_transactions_import_batch_id
+    ON ph_transactions (import_batch_id);
 
 -- Pre-insert default wallets (safe to re-run)
 INSERT INTO ph_accounts (name, account_type) VALUES
@@ -129,3 +149,4 @@ ALTER TABLE ph_transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ph_opening_balances ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ph_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ph_transfers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ph_import_batches ENABLE ROW LEVEL SECURITY;
