@@ -412,14 +412,27 @@ def main() -> None:
             for r in rows
         ]
     )
+    today_str = db.get_ist_today().isoformat()
     excel_bytes = ui.build_excel_bytes({"Transactions": export_df})
-    st.download_button(
-        label="Export to Excel / एक्सेल डाउनलोड",
-        data=excel_bytes,
-        file_name=f"paisa_hisaab_transactions_{db.get_ist_today().isoformat()}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        width="stretch",
-    )
+    csv_bytes = export_df.to_csv(index=False).encode("utf-8-sig")
+
+    ex_col1, ex_col2 = st.columns(2)
+    with ex_col1:
+        st.download_button(
+            label="Export to Excel / एक्सेल डाउनलोड",
+            data=excel_bytes,
+            file_name=f"paisa_hisaab_transactions_{today_str}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            width="stretch",
+        )
+    with ex_col2:
+        st.download_button(
+            label="Export to CSV / सीएसवी डाउनलोड",
+            data=csv_bytes,
+            file_name=f"paisa_hisaab_transactions_{today_str}.csv",
+            mime="text/csv",
+            width="stretch",
+        )
 
     _render_edit_delete_section(rows, all_categories, all_people)
 

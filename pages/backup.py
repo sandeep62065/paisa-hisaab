@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pandas as pd
 import streamlit as st
 
@@ -88,18 +90,43 @@ def main() -> None:
 
     excel_bytes = ui.build_excel_bytes(sheets)
     today_str = db.get_ist_today().isoformat()
-    filename = f"paisa_hisaab_backup_{today_str}.xlsx"
+    excel_filename = f"paisa_hisaab_backup_{today_str}.xlsx"
+    json_filename = f"paisa_hisaab_backup_{today_str}.json"
+
+    json_payload = {
+        "exported_at_ist_date": today_str,
+        "tables": {
+            table_name: raw_tables.get(table_name, [])
+            for table_name in _TABLE_COLUMNS
+        },
+    }
+    json_bytes = json.dumps(
+        json_payload, indent=2, ensure_ascii=False, default=str
+    ).encode("utf-8")
 
     st.write("")
-    st.download_button(
-        label="Download Full Excel Backup / पूरा एक्सेल बैकअप डाउनलोड करें",
-        data=excel_bytes,
-        file_name=filename,
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        type="primary",
-        width="stretch",
+    b_col1, b_col2 = st.columns(2)
+    with b_col1:
+        st.download_button(
+            label="Download Full Excel Backup / पूरा एक्सेल बैकअप डाउनलोड करें",
+            data=excel_bytes,
+            file_name=excel_filename,
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            type="primary",
+            width="stretch",
+        )
+    with b_col2:
+        st.download_button(
+            label="Download Full JSON Backup / JSON बैकअप डाउनलोड करें",
+            data=json_bytes,
+            file_name=json_filename,
+            mime="application/json",
+            type="secondary",
+            width="stretch",
+        )
+    st.caption(
+        f"Excel: `{excel_filename}` (4 sheets) | JSON: `{json_filename}` (all 4 tables)"
     )
-    st.caption(f"File name: `{filename}` (contains 1 sheet per table)")
 
 
 main()
