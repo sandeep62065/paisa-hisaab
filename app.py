@@ -1,0 +1,83 @@
+"""Main entry point for Paisa Hisaab / पैसा हिसाब Streamlit application."""
+
+from __future__ import annotations
+
+import streamlit as st
+
+import ui
+
+st.set_page_config(
+    page_title="Paisa Hisaab / पैसा हिसाब",
+    page_icon="📒",
+    layout="wide",
+    initial_sidebar_state="auto",
+)
+
+ui.apply_base_styles()
+
+if not st.session_state.get("auth_logged_in"):
+    def _login_page() -> None:
+        ui.require_auth()
+
+    login_pg = st.navigation(
+        [st.Page(_login_page, title="Login / लॉगिन")],
+        position="hidden",
+    )
+    login_pg.run()
+    st.stop()
+
+with st.sidebar:
+    st.title("Paisa Hisaab")
+    st.caption("पैसा हिसाब — Personal & Business")
+    st.divider()
+
+pages = [
+    st.Page(
+        "pages/quick_entry.py",
+        title="Quick Entry / तेज़ एंट्री",
+        icon="⚡",
+        default=True,
+    ),
+    st.Page(
+        "pages/transactions.py",
+        title="Transactions / सभी एंट्री",
+        icon="📒",
+    ),
+    st.Page(
+        "pages/khata.py",
+        title="Khata / उधार खाता",
+        icon="📖",
+    ),
+    st.Page(
+        "pages/counter_nikasi.py",
+        title="Counter Nikasi / काउंटर निकासी",
+        icon="🏧",
+    ),
+    st.Page(
+        "pages/people.py",
+        title="People / लोग",
+        icon="👥",
+    ),
+    st.Page(
+        "pages/categories.py",
+        title="Categories / श्रेणियाँ",
+        icon="🏷️",
+    ),
+    st.Page(
+        "pages/backup.py",
+        title="Backup / बैकअप",
+        icon="💾",
+    ),
+]
+
+pg = st.navigation(pages)
+
+with st.sidebar:
+    st.divider()
+    st.button(
+        "Logout / लॉगआउट",
+        on_click=ui.logout_callback,
+        width="stretch",
+    )
+
+pg.run()

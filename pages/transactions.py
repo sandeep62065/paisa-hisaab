@@ -1,0 +1,427 @@
+"""Transactions / सभी एंट्री — view, filter, export, edit, and delete entries."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pandas as pd
+import streamlit as st
+
+import db
+import ui
+
+
+def _reset_filters_callback() -> None:
+    """Reset all transaction filter keys before widgets re-instantiate."""
+    st.session_state["tx_f_start"] = None
+    st.session_state["tx_f_end"] = None
+    st.session_state["tx_f_dir"] = "All"
+    st.session_state["tx_f_cat"] = "All"
+    st.session_state["tx_f_person"] = "All"
+    st.session_state["tx_f_mode"] = "All"
+    st.session_state["tx_f_search"] = ""
+
+
+def _init_filter_defaults() -> None:
+    """Initialize filter session_state keys cleanly."""
+    if st.session_state.get("tx_flash_toast"):
+        st.toast(st.session_state.pop("tx_flash_toast"), icon="✅")
+
+    st.session_state.setdefault("tx_f_start", None)
+    st.session_state.setdefault("tx_f_end", None)
+    st.session_state.setdefault("tx_f_dir", "All")
+    st.session_state.setdefault("tx_f_cat", "All")
+    st.session_state.setdefault("tx_f_person", "All")
+    st.session_state.setdefault("tx_f_mode", "All")
+    st.session_state.setdefault("tx_f_search", "")
+
+
+def _render_edit_delete_section(
+    rows: list[dict],
+    all_categories: list[dict],
+    all_people: list[dict],
+) -> None:
+    """Render Edit and Delete controls (with confirmation) for a chosen entry."""
+    st.divider()
+    st.subheader("Edit or Delete Entry / एंट्री बदलें या हटाएँ")
+
+    row_map = {r["id"]: r for r in rows}
+    row_labels = {
+        r["id"]: (
+            f"{ui.format_date_indian(r.get('txn_date'))} | "
+            f"{r.get('direction')} | {ui.format_inr(r.get('amount'))} | "
+            f"{r.get('category_name', '')} | {r.get('purpose') or '-'}"
+        )
+        for r in rows
+    }
+
+    selected_id = st.selectbox(
+        "Select an entry / एंट्री चुनें",
+        options=list(row_map.keys()),
+        format_func=lambda tid: row_labels.get(tid, ""),
+        key="tx_selected_entry_id",
+    )
+    entry = row_map[selected_id]
+
+    tab_edit, tab_delete = st.tabs(
+        ["Edit Entry / बदलें", "Delete Entry / हटाएँ"]
+    )
+
+    with tab_edit:
+        e_col1, e_col2 = st.columns(2)
+        with e_col1:
+            edit_dir = st.radio(
+                "Type / प्रकार",
+                options=["In", "Out"],
+                index=0 if entry.get("direction") == "In" else 1,
+                horizontal=True,
+                key=f"edit_{selected_id}_dir",
+            )
+        with e_col2:
+            parsed_date = date.fromisoformat(str(entry["txn_date"])[:10])
+            edit_date = st.date_input(
+                "Date / तारीख",
+                value=parsed_date,
+                format="DD/MM/YYYY",
+                key=f"edit_{selected_id}_date",
+            )
+
+        valid_cats = [
+            c
+            for c in all_categories
+            if c.get("direction_type") in (edit_dir, "Both")
+            or c["id"] == entry.get("category_id")
+        ]
+        cat_ids = [c["id"] for c in valid_cats]
+        cat_names = {
+            c["id"]: (
+                c["name"] if c.get("is_active", True) else f"{c['name']} (Inactive)"
+            )
+            for c in valid_cats
+        }
+        default_cat_idx = (
+            cat_ids.index(entry["category_id"])
+            if entry.get("category_id") in cat_ids
+            else 0
+        )
+
+        e_col3, e_col4 = st.columns(2)
+        with e_col3:
+            edit_amount = st.number_input(
+                "Amount (Rs) / रकम (₹)",
+                min_value=0.0,
+                value=float(entry["amount"]),
+                step=10.0,
+                format="%.2f",
+                key=f"edit_{selected_id}_amount",
+            )
+        with e_col4:
+            edit_cat_id = st.selectbox(
+                "Category / श्रेणी",
+                options=cat_ids,
+                index=default_cat_idx,
+                format_func=lambda cid: cat_names.get(cid, ""),
+                key=f"edit_{selected_id}_cat",
+            )
+
+        person_opts = [""] + [p["id"] for p in all_people]
+        person_names = {
+            "": "-- Optional / कोई नहीं --",
+            **{
+                p["id"]: (
+                    p["name"]
+                    if p.get("is_active", True)
+                    else f"{p['name']} (Inactive)"
+                )
+                for p in all_people
+            },
+        }
+        current_pid = entry.get("person_id") or ""
+        default_p_idx = person_opts.index(current_pid) if current_pid in person_opts else 0
+
+        edit_cat_name = cat_names.get(edit_cat_id, "")
+        edit_person_required = db.category_requires_person(edit_cat_name)
+        edit_person_label = (
+            "Person * (Required) / व्यक्ति *"
+            if edit_person_required
+            else "Person / व्यक्ति"
+        )
+
+        e_col5, e_col6 = st.columns(2)
+        with e_col5:
+            edit_person_id = st.selectbox(
+                edit_person_label,
+                options=person_opts,
+                index=default_p_idx,
+                format_func=lambda pid: person_names.get(pid, ""),
+                key=f"edit_{selected_id}_person",
+            )
+        with e_col6:
+            current_mode = entry.get("payment_mode", "Cash")
+            mode_idx = (
+                list(db.PAYMENT_MODES).index(current_mode)
+                if current_mode in db.PAYMENT_MODES
+                else 0
+            )
+            edit_mode = st.selectbox(
+                "Payment Mode / माध्यम",
+                options=list(db.PAYMENT_MODES),
+                index=mode_idx,
+                key=f"edit_{selected_id}_mode",
+            )
+
+        edit_purpose = st.text_input(
+            "Purpose / विवरण",
+            value=entry.get("purpose") or "",
+            key=f"edit_{selected_id}_purpose",
+        )
+        edit_remarks = st.text_input(
+            "Remarks / नोट्स",
+            value=entry.get("remarks") or "",
+            key=f"edit_{selected_id}_remarks",
+        )
+
+        if st.button(
+            "Update Entry / एंट्री अपडेट करें",
+            type="primary",
+            width="stretch",
+            key=f"edit_{selected_id}_save",
+        ):
+            if edit_amount <= 0:
+                st.error("Amount must be greater than 0 / रकम 0 से बड़ी होनी चाहिए।")
+            elif edit_person_required and not edit_person_id:
+                st.error(
+                    f"Person is required for '{edit_cat_name}'. / "
+                    f"'{edit_cat_name}' के लिए व्यक्ति चुनना जरूरी है।"
+                )
+            else:
+                try:
+                    db.update_transaction(
+                        txn_id=selected_id,
+                        txn_date=edit_date,
+                        direction=edit_dir,
+                        amount=edit_amount,
+                        category_id=edit_cat_id,
+                        person_id=edit_person_id or None,
+                        payment_mode=edit_mode,
+                        purpose=edit_purpose,
+                        remarks=edit_remarks,
+                    )
+                    st.session_state["tx_flash_toast"] = "Entry updated! / एंट्री अपडेट हो गई!"
+                    st.rerun()
+                except Exception as exc:
+                    ui.show_friendly_error(exc, "Could not update entry")
+
+    with tab_delete:
+        st.warning(
+            f"You are about to permanently delete:\n\n"
+            f"- **Date:** {ui.format_date_indian(entry.get('txn_date'))}\n"
+            f"- **Type:** {entry.get('direction')}\n"
+            f"- **Amount:** {ui.format_inr(entry.get('amount'))}\n"
+            f"- **Category:** {entry.get('category_name', '')}\n"
+            f"- **Purpose:** {entry.get('purpose') or '-'}"
+        )
+        confirm_del = st.checkbox(
+            "Yes, I want to permanently delete this entry / हाँ, इस एंट्री को हमेशा के लिए हटाएँ",
+            key=f"del_confirm_{selected_id}",
+        )
+        if st.button(
+            "Delete Permanently / हमेशा के लिए हटाएँ",
+            type="primary",
+            disabled=not confirm_del,
+            width="stretch",
+            key=f"del_btn_{selected_id}",
+        ):
+            try:
+                db.delete_transaction(selected_id)
+                st.session_state["tx_flash_toast"] = "Entry deleted! / एंट्री हटा दी गई!"
+                st.rerun()
+            except Exception as exc:
+                ui.show_friendly_error(exc, "Could not delete entry")
+
+
+def main() -> None:
+    if not ui.require_auth():
+        st.stop()
+    _init_filter_defaults()
+
+    st.title("Transactions / सभी एंट्री")
+
+    try:
+        ui.render_missing_person_warning()
+    except Exception:
+        pass
+
+    try:
+        all_categories = db.fetch_categories(active_only=False)
+        all_people = db.fetch_people(active_only=False)
+    except Exception as exc:
+        ui.show_friendly_error(exc, "Could not load filter options")
+        return
+
+    with st.expander("Filters / फ़िल्टर", expanded=True):
+        f_col1, f_col2, f_col3 = st.columns(3)
+        with f_col1:
+            start_date = st.date_input(
+                "From Date / से तारीख",
+                format="DD/MM/YYYY",
+                key="tx_f_start",
+            )
+        with f_col2:
+            end_date = st.date_input(
+                "To Date / तक तारीख",
+                format="DD/MM/YYYY",
+                key="tx_f_end",
+            )
+        with f_col3:
+            dir_filter = st.selectbox(
+                "In / Out",
+                options=["All", "In", "Out"],
+                format_func=lambda x: {
+                    "All": "All / सभी",
+                    "In": "In (आया)",
+                    "Out": "Out (गया)",
+                }[x],
+                key="tx_f_dir",
+            )
+
+        cat_options = ["All"] + [c["id"] for c in all_categories]
+        cat_labels = {"All": "All / सभी", **{c["id"]: c["name"] for c in all_categories}}
+
+        person_options = ["All", "__NONE__"] + [p["id"] for p in all_people]
+        person_labels = {
+            "All": "All / सभी",
+            "__NONE__": "No Person / कोई व्यक्ति नहीं",
+            **{p["id"]: p["name"] for p in all_people},
+        }
+
+        f_col4, f_col5, f_col6 = st.columns(3)
+        with f_col4:
+            cat_filter = st.selectbox(
+                "Category / श्रेणी",
+                options=cat_options,
+                format_func=lambda x: cat_labels.get(x, x),
+                key="tx_f_cat",
+            )
+        with f_col5:
+            person_filter = st.selectbox(
+                "Person / व्यक्ति",
+                options=person_options,
+                format_func=lambda x: person_labels.get(x, x),
+                key="tx_f_person",
+            )
+        with f_col6:
+            mode_filter = st.selectbox(
+                "Payment Mode / माध्यम",
+                options=["All", *db.PAYMENT_MODES],
+                format_func=lambda x: "All / सभी" if x == "All" else x,
+                key="tx_f_mode",
+            )
+
+        s_col1, s_col2 = st.columns([3, 1])
+        with s_col1:
+            search_purpose = st.text_input(
+                "Search in Purpose / विवरण में खोजें",
+                placeholder="Type keyword (e.g. diesel, rent, chai)...",
+                key="tx_f_search",
+            )
+        with s_col2:
+            st.write("")
+            st.write("")
+            st.button(
+                "Reset Filters / रीसेट",
+                on_click=_reset_filters_callback,
+                width="stretch",
+            )
+
+    if start_date and end_date and start_date > end_date:
+        st.error("'From Date' cannot be after 'To Date' / शुरू की तारीख अंत की तारीख से बड़ी नहीं हो सकती।")
+        return
+
+    try:
+        rows = db.fetch_transactions(
+            start_date=start_date,
+            end_date=end_date,
+            direction=None if dir_filter == "All" else dir_filter,
+            category_id=None if cat_filter == "All" else cat_filter,
+            person_id=None if person_filter in ("All", "__NONE__") else person_filter,
+            only_without_person=(person_filter == "__NONE__"),
+            payment_mode=None if mode_filter == "All" else mode_filter,
+            search_purpose=search_purpose,
+        )
+    except Exception as exc:
+        ui.show_friendly_error(exc, "Could not load transactions")
+        return
+
+    st.caption(f"Showing {len(rows)} transaction(s) / कुल {len(rows)} एंट्री")
+
+    if not rows:
+        st.info("No matching transactions found. / कोई एंट्री नहीं मिली।")
+        return
+
+    display_df = pd.DataFrame(
+        [
+            {
+                "Date": ui.format_date_indian(r.get("txn_date")),
+                "In / Out": "In (आया)" if r.get("direction") == "In" else "Out (गया)",
+                "Amount": ui.format_inr(r.get("amount")),
+                "Category": r.get("category_name", ""),
+                "Person": r.get("person_name", "") or "-",
+                "Mode": r.get("payment_mode", "Cash"),
+                "Purpose": r.get("purpose") or "-",
+                "Remarks": r.get("remarks") or "-",
+            }
+            for r in rows
+        ]
+    )
+    st.dataframe(display_df, width="stretch", hide_index=True)
+
+    # Totals at the bottom
+    total_in = sum(
+        (Decimal(str(r["amount"])) for r in rows if r["direction"] == "In"),
+        Decimal("0.00"),
+    )
+    total_out = sum(
+        (Decimal(str(r["amount"])) for r in rows if r["direction"] == "Out"),
+        Decimal("0.00"),
+    )
+    net = total_in - total_out
+
+    st.write("**Totals (Filtered) / कुल हिसाब**")
+    t_col1, t_col2, t_col3 = st.columns(3)
+    t_col1.metric("Total In / कुल आया", ui.format_inr(total_in))
+    t_col2.metric("Total Out / कुल गया", ui.format_inr(total_out))
+    t_col3.metric("Net / कुल नेट (In - Out)", ui.format_inr(net))
+
+    # Export to Excel
+    export_df = pd.DataFrame(
+        [
+            {
+                "Date": str(r.get("txn_date", ""))[:10],
+                "Direction": r.get("direction", ""),
+                "Amount_INR": float(r.get("amount", 0)),
+                "Amount_Formatted": ui.format_inr(r.get("amount")),
+                "Category": r.get("category_name", ""),
+                "Person": r.get("person_name", ""),
+                "Payment_Mode": r.get("payment_mode", ""),
+                "Purpose": r.get("purpose") or "",
+                "Remarks": r.get("remarks") or "",
+                "Created_At": str(r.get("created_at", "")),
+            }
+            for r in rows
+        ]
+    )
+    excel_bytes = ui.build_excel_bytes({"Transactions": export_df})
+    st.download_button(
+        label="Export to Excel / एक्सेल डाउनलोड",
+        data=excel_bytes,
+        file_name=f"paisa_hisaab_transactions_{db.get_ist_today().isoformat()}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        width="stretch",
+    )
+
+    _render_edit_delete_section(rows, all_categories, all_people)
+
+
+main()

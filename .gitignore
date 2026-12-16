@@ -1,0 +1,28 @@
+# Secrets (NEVER commit real keys or passwords)
+.streamlit/secrets.toml
+*secrets*.toml
+*secrets*.json
+*.key
+*.pem
+.env
+.env.*
+
+# Python virtual environments & cache
+venv/
+.venv/
+env/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*$py.class
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local exported files
+*.xlsx
+*.csv
+paisa_hisaab_backup_*.json
