@@ -20,8 +20,8 @@ A simple, fast, mobile- and laptop-friendly **personal & business money In/Out r
 - `pages/transfer.py` — **Transfer / ट्रांसफर** (wallet-to-wallet transfers).
 - `pages/people.py` — **People / लोग** (add, edit, activate/deactivate people).
 - `pages/categories.py` — **Categories / श्रेणियाँ** (add, edit, activate/deactivate categories).
-- `pages/backup.py` — **Backup / बैकअप** (one-click weekly multi-sheet Excel backup).
-- `.streamlit/secrets.toml` — Template for your Supabase URL, Secret Key, and App Password (**never share or commit this file**).
+- `pages/backup.py` — **Backup / बैकअप** (one-click multi-sheet Excel & JSON backup).
+- `.streamlit/secrets.toml.example` — Safe template file (copy to `.streamlit/secrets.toml`; **never commit `.streamlit/secrets.toml`**).
 
 ---
 
@@ -34,15 +34,18 @@ A simple, fast, mobile- and laptop-friendly **personal & business money In/Out r
    - Copy your **Project URL** (looks like `https://xxxxxxxxxxxx.supabase.co`).
    - Copy your **Secret key** (starts with `sb_secret_...`). Do **not** use the publishable/anon key because RLS is enabled on all tables.
 
-### Step 2: Fill in `.streamlit/secrets.toml`
-1. Open `.streamlit/secrets.toml` in Notepad or VS Code.
-2. Replace the placeholders with your real values:
+### Step 2: Create and Fill `.streamlit/secrets.toml`
+1. Copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml`:
+   ```powershell
+   copy .streamlit\secrets.toml.example .streamlit\secrets.toml
+   ```
+2. Open `.streamlit/secrets.toml` in Notepad or VS Code and replace the placeholders with your real values:
    ```toml
    SUPABASE_URL = "https://your-real-project-id.supabase.co"
    SUPABASE_SECRET_KEY = "sb_secret_your_real_secret_key"
    APP_PASSWORD = "your_new_strong_password"
    ```
-3. Save the file.
+3. Save the file. (`.streamlit/secrets.toml` is listed in `.gitignore`, so it stays private on your PC.)
 
 ### Step 3: Create Virtual Environment & Install Packages (First Time Only)
 Open **Command Prompt** or **PowerShell** inside the project folder (`paisa hisaab`):
@@ -66,3 +69,13 @@ Your browser will open automatically at `http://localhost:8501`.
 
 ### Using on Mobile (Same Wi-Fi)
 When Streamlit starts, it prints a **Network URL** (for example `http://192.168.1.10:8501`). Open that address on your phone browser (while connected to the same Wi-Fi) to enter entries from your phone!
+
+### Running Automated Tests
+```powershell
+.\.venv\Scripts\python.exe -m pytest -v
+```
+
+### Deploying Online (Streamlit Community Cloud)
+If you deploy from GitHub to Streamlit Community Cloud:
+- Set main file path to `app.py`.
+- Paste your `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `APP_PASSWORD` into the app's **Secrets** settings on Streamlit Cloud (never into GitHub).
