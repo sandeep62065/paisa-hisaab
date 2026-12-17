@@ -187,6 +187,7 @@ def main() -> None:
         try:
             df = importer.load_uploaded_dataframe(uploaded.name, uploaded.getvalue())
             existing_txns = db.fetch_transactions()
+            closed_dates = db.get_closed_dates()
             analysis = importer.analyze_import_rows(
                 df=df,
                 categories=all_categories,
@@ -195,6 +196,7 @@ def main() -> None:
                 existing_transactions=existing_txns,
                 auto_create_people=auto_create_people,
                 fill_blank_dates=fill_blank_dates,
+                closed_dates=closed_dates,
             )
         except Exception as exc:
             ui.show_friendly_error(exc, "Could not read or validate file")
@@ -230,6 +232,12 @@ def main() -> None:
                 "**New people to be created automatically (type 'Other') / "
                 "ये नए व्यक्ति अपने आप जुड़ेंगे:**\n\n"
                 + ", ".join(analysis["new_people"])
+            )
+
+        if analysis.get("closed_day_dates"):
+            ui.show_closed_day_error(
+                analysis["closed_day_dates"],
+                extra_note="Rows falling on closed date(s) are marked ERROR and will be skipped.",
             )
 
         if analysis["before_opening_count"] > 0:

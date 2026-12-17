@@ -182,22 +182,29 @@ def _render_settle_and_undo_section(
                     st.error("Please select a wallet / कृपया वॉलेट चुनें।")
                 else:
                     try:
-                        db.settle_nikasi_entry(
-                            nikasi_txn=entry,
-                            settle_date=settle_date,
-                            settle_type=settle_type,
-                            amount=settle_amount,
-                            wallet_id=wallet_id,
-                            remarks=settle_remarks,
-                            existing_settlements=settlements,
-                        )
-                        st.session_state["cn_clear_settle"] = True
-                        st.session_state["cn_flash_toast"] = (
-                            f"Settlement saved ({settle_type}): {ui.format_inr(settle_amount)}"
-                        )
-                        st.rerun()
-                    except Exception as exc:
-                        ui.show_friendly_error(exc, "Could not save settlement")
+                        closed_dates = db.get_closed_dates()
+                    except Exception:
+                        closed_dates = set()
+                    if settle_date in closed_dates:
+                        ui.show_closed_day_error(settle_date)
+                    else:
+                        try:
+                            db.settle_nikasi_entry(
+                                nikasi_txn=entry,
+                                settle_date=settle_date,
+                                settle_type=settle_type,
+                                amount=settle_amount,
+                                wallet_id=wallet_id,
+                                remarks=settle_remarks,
+                                existing_settlements=settlements,
+                            )
+                            st.session_state["cn_clear_settle"] = True
+                            st.session_state["cn_flash_toast"] = (
+                                f"Settlement saved ({settle_type}): {ui.format_inr(settle_amount)}"
+                            )
+                            st.rerun()
+                        except Exception as exc:
+                            ui.show_friendly_error(exc, "Could not save settlement")
 
     with tab_undo:
         if not settlements:
@@ -248,14 +255,22 @@ def _render_settle_and_undo_section(
                 width="stretch",
                 key=f"cn_undo_btn_{chosen_sid}",
             ):
+                chosen_s_date = db._parse_optional_date(chosen_s.get("settle_date"))
                 try:
-                    db.undo_nikasi_settlement(chosen_sid)
-                    st.session_state["cn_flash_toast"] = (
-                        "Settlement undone! / सेटलमेंट वापस ले लिया गया!"
-                    )
-                    st.rerun()
-                except Exception as exc:
-                    ui.show_friendly_error(exc, "Could not undo settlement")
+                    closed_dates = db.get_closed_dates()
+                except Exception:
+                    closed_dates = set()
+                if chosen_s_date is not None and chosen_s_date in closed_dates:
+                    ui.show_closed_day_error(chosen_s_date)
+                else:
+                    try:
+                        db.undo_nikasi_settlement(chosen_sid)
+                        st.session_state["cn_flash_toast"] = (
+                            "Settlement undone! / सेटलमेंट वापस ले लिया गया!"
+                        )
+                        st.rerun()
+                    except Exception as exc:
+                        ui.show_friendly_error(exc, "Could not undo settlement")
 
 
 def main() -> None:

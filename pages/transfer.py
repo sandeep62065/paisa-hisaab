@@ -57,6 +57,7 @@ def main() -> None:
 
     try:
         all_accounts = db.fetch_accounts(active_only=False)
+        closed_dates = db.get_closed_dates()
     except Exception as exc:
         ui.show_friendly_error(exc, "Could not load wallets")
         return
@@ -135,6 +136,8 @@ def main() -> None:
                     st.error(
                         "Please enter an amount greater than 0. / कृपया 0 से बड़ी रकम डालें।"
                     )
+                elif tr_date in closed_dates:
+                    ui.show_closed_day_error(tr_date)
                 else:
                     try:
                         db.create_transfer(
@@ -354,19 +357,24 @@ def main() -> None:
             elif e_amt <= 0:
                 st.error("Amount must be greater than 0 / रकम 0 से बड़ी होनी चाहिए।")
             else:
-                try:
-                    db.update_transfer(
-                        transfer_id=selected_tr_id,
-                        transfer_date=e_date,
-                        from_account_id=e_from,
-                        to_account_id=e_to,
-                        amount=e_amt,
-                        remarks=e_remarks,
-                    )
-                    st.session_state["tr_flash_toast"] = "Transfer updated! / अपडेट हो गया!"
-                    st.rerun()
-                except Exception as exc:
-                    ui.show_friendly_error(exc, "Could not update transfer")
+                tr_old_date = db._parse_optional_date(tr.get("transfer_date"))
+                if (tr_old_date in closed_dates) or (e_date in closed_dates):
+                    blocked = [d for d in (tr_old_date, e_date) if d is not None and d in closed_dates]
+                    ui.show_closed_day_error(blocked)
+                else:
+                    try:
+                        db.update_transfer(
+                            transfer_id=selected_tr_id,
+                            transfer_date=e_date,
+                            from_account_id=e_from,
+                            to_account_id=e_to,
+                            amount=e_amt,
+                            remarks=e_remarks,
+                        )
+                        st.session_state["tr_flash_toast"] = "Transfer updated! / अपडेट हो गया!"
+                        st.rerun()
+                    except Exception as exc:
+                        ui.show_friendly_error(exc, "Could not update transfer")
 
     with t_del:
         st.warning(
@@ -387,12 +395,16 @@ def main() -> None:
             width="stretch",
             key=f"tr_del_btn_{selected_tr_id}",
         ):
-            try:
-                db.delete_transfer(selected_tr_id)
-                st.session_state["tr_flash_toast"] = "Transfer deleted! / हटा दिया गया!"
-                st.rerun()
-            except Exception as exc:
-                ui.show_friendly_error(exc, "Could not delete transfer")
+            tr_old_date = db._parse_optional_date(tr.get("transfer_date"))
+            if tr_old_date in closed_dates:
+                ui.show_closed_day_error(tr_old_date)
+            else:
+                try:
+                    db.delete_transfer(selected_tr_id)
+                    st.session_state["tr_flash_toast"] = "Transfer deleted! / हटा दिया गया!"
+                    st.rerun()
+                except Exception as exc:
+                    ui.show_friendly_error(exc, "Could not delete transfer")
 
 
 main()

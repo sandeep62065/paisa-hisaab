@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import urlsplit
@@ -40,6 +40,22 @@ CAT_PURANA_HISAAB = "Purana Hisaab / पुराना हिसाब"
 
 NIKASI_SETTLE_TYPES: tuple[str, ...] = ("Returned", "Adjusted")
 NIKASI_STATUSES: tuple[str, ...] = ("Pending", "Partly settled", "Settled")
+DAY_CLOSE_STATUSES: tuple[str, ...] = ("Closed", "Reopened")
+DAY_CLOSE_ACTIONS: tuple[str, ...] = ("Closed", "Reopened")
+
+
+class DayClosedError(ValueError):
+    """Raised when an operation touches a date that is closed on Day Close."""
+
+    def __init__(self, blocked_dates: list[date], message: str | None = None) -> None:
+        unique_sorted = sorted(set(blocked_dates))
+        self.closed_dates = unique_sorted
+        date_text = ", ".join(d.strftime("%d-%m-%Y") for d in unique_sorted)
+        default_msg = (
+            f"Date {date_text}: Day is closed, reopen it on the Day Close page. / "
+            f"तारीख {date_text} का हिसाब बंद (Closed) है — पहले Day Close पेज पर जाकर इसे फिर से खोलें।"
+        )
+        super().__init__(message or default_msg)
 
 KHATA_LENA_ADD_CATS: frozenset[str] = frozenset({CAT_ADVANCE_DIYA, CAT_UDHAAR_DIYA})
 KHATA_LENA_SUB_CATS: frozenset[str] = frozenset({CAT_ADVANCE_WAPAS, CAT_UDHAAR_WAPAS})
@@ -468,6 +484,7 @@ def insert_transaction(
         account_id=account_id,
         person_id=person_id,
     )
+    check_dates_not_closed([txn_date])
     payload = {
         "txn_date": iso_date,
         "direction": direction,
@@ -503,6 +520,9 @@ def update_transaction(
     if lock_reason:
         raise ValueError(lock_reason)
 
+    old_date = _fetch_single_date("ph_transactions", txn_id, "txn_date")
+    check_dates_not_closed([old_date, txn_date])
+
     iso_date, dec_amount, clean_acc_id, synced_mode = _validate_txn_fields(
         txn_date=txn_date,
         direction=direction,
@@ -536,10 +556,12 @@ def update_transaction(
 
 
 def delete_transaction(txn_id: str) -> None:
-    """Permanently delete a transaction by id (blocked if linked to Nikasi settlement)."""
+    """Permanently delete a transaction by id (blocked if linked to Nikasi settlement or closed day)."""
     lock_reason = get_transaction_nikasi_lock_reason(txn_id)
     if lock_reason:
         raise ValueError(lock_reason)
+    old_date = _fetch_single_date("ph_transactions", txn_id, "txn_date")
+    check_dates_not_closed([old_date])
     get_supabase().table("ph_transactions").delete().eq("id", txn_id).execute()
 
 
@@ -694,6 +716,16 @@ def fetch_all_tables_for_backup() -> dict[str, list[dict[str, Any]]]:
         lambda: client.table("ph_nikasi_settlements")
         .select("*")
         .order("settle_date", desc=True)
+        .order("created_at", desc=True)
+    )
+    tables["ph_day_closes"] = _fetch_all_paginated(
+        lambda: client.table("ph_day_closes")
+        .select("*")
+        .order("close_date", desc=True)
+    )
+    tables["ph_day_close_log"] = _fetch_all_paginated(
+        lambda: client.table("ph_day_close_log")
+        .select("*")
         .order("created_at", desc=True)
     )
     return tables
@@ -1197,6 +1229,18 @@ def set_account_opening_balance(
 ) -> dict[str, Any]:
     """Update opening_balance and optional opening_date for a wallet."""
     dec_opening = _to_decimal_balance(opening_balance)
+    closed_for_wallet = [
+        d
+        for dc in fetch_day_closes()
+        if dc.get("status") == "Closed" and dc.get("wallet_id") == account_id
+        for d in (_parse_optional_date(dc.get("close_date")),)
+        if d is not None
+    ]
+    if closed_for_wallet:
+        raise DayClosedError(closed_for_wallet)
+    if isinstance(opening_date, date):
+        check_dates_not_closed([opening_date])
+
     payload = {
         "opening_balance": float(dec_opening),
         "opening_date": opening_date.isoformat() if isinstance(opening_date, date) else None,
@@ -1330,6 +1374,7 @@ def create_transfer(
         to_account_id=to_account_id,
         amount=amount,
     )
+    check_dates_not_closed([transfer_date])
     payload = {
         "transfer_date": iso_date,
         "from_account_id": from_id,
@@ -1352,6 +1397,8 @@ def update_transfer(
     remarks: str | None = None,
 ) -> dict[str, Any]:
     """Update an existing wallet transfer."""
+    old_date = _fetch_single_date("ph_transfers", transfer_id, "transfer_date")
+    check_dates_not_closed([old_date, transfer_date])
     iso_date, from_id, to_id, dec_amount = _validate_transfer_fields(
         transfer_date=transfer_date,
         from_account_id=from_account_id,
@@ -1379,6 +1426,8 @@ def update_transfer(
 
 def delete_transfer(transfer_id: str) -> None:
     """Permanently delete a wallet transfer."""
+    old_date = _fetch_single_date("ph_transfers", transfer_id, "transfer_date")
+    check_dates_not_closed([old_date])
     get_supabase().table("ph_transfers").delete().eq("id", transfer_id).execute()
 
 
@@ -1671,6 +1720,7 @@ def undo_import_batch(batch_id: str) -> dict[str, Any]:
 
     batch_txn_ids = {r["id"] for r in batch_rows if r.get("id")}
     if batch_txn_ids:
+        check_dates_not_closed([r.get("txn_date") for r in batch_rows])
         all_settlements = fetch_nikasi_settlements()
         has_settled = any(
             s.get("nikasi_txn_id") in batch_txn_ids
@@ -1888,6 +1938,7 @@ def settle_nikasi_entry(
         wallet_id=wallet_id,
         existing_settlements=settlements,
     )
+    check_dates_not_closed([settle_date])
 
     resp = (
         get_supabase()
@@ -1918,8 +1969,406 @@ def undo_nikasi_settlement(settlement_id: str) -> str:
     """Atomically undo a Counter Nikasi settlement via Postgres RPC ph_undo_nikasi_settlement."""
     if not (settlement_id or "").strip():
         raise ValueError("Settlement id is required.")
+    clean_id = settlement_id.strip()
+    old_date = _fetch_single_date("ph_nikasi_settlements", clean_id, "settle_date")
+    check_dates_not_closed([old_date])
     get_supabase().rpc(
         "ph_undo_nikasi_settlement",
-        {"p_settlement_id": settlement_id.strip()},
+        {"p_settlement_id": clean_id},
     ).execute()
-    return settlement_id.strip()
+    return clean_id
+
+
+# ---------------------------------------------------------------------------
+# Day Close & Lock Checks (ph_day_closes, ph_day_close_log) - Step 6
+# ---------------------------------------------------------------------------
+
+def _fetch_single_date(table_name: str, row_id: str, date_col: str) -> date | None:
+    """Fetch one row's date column safely for pre-mutation closed-day validation."""
+    if not row_id:
+        return None
+    resp = (
+        get_supabase()
+        .table(table_name)
+        .select(date_col)
+        .eq("id", row_id)
+        .limit(1)
+        .execute()
+    )
+    if not resp.data:
+        return None
+    return _parse_optional_date(resp.data[0].get(date_col))
+
+
+def fetch_day_closes() -> list[dict[str, Any]]:
+    """Fetch all Day Close rows (paginated), newest date first."""
+    client = get_supabase()
+    rows = _fetch_all_paginated(
+        lambda: client.table("ph_day_closes")
+        .select("*")
+        .order("close_date", desc=True)
+    )
+    if not rows:
+        return []
+    accounts = {a["id"]: a["name"] for a in fetch_accounts(active_only=False)}
+    for row in rows:
+        row["wallet_name"] = accounts.get(row.get("wallet_id"), "Cash")
+    return rows
+
+
+def fetch_day_close_logs() -> list[dict[str, Any]]:
+    """Fetch append-only Day Close audit logs (paginated), newest first."""
+    client = get_supabase()
+    return _fetch_all_paginated(
+        lambda: client.table("ph_day_close_log")
+        .select("*")
+        .order("created_at", desc=True)
+    )
+
+
+def get_closed_dates(day_closes: list[dict[str, Any]] | None = None) -> set[date]:
+    """Return the set of dates whose current Day Close status is Closed."""
+    rows = day_closes if day_closes is not None else fetch_day_closes()
+    closed: set[date] = set()
+    for row in rows:
+        if row.get("status") != "Closed":
+            continue
+        parsed = _parse_optional_date(row.get("close_date"))
+        if parsed is not None:
+            closed.add(parsed)
+    return closed
+
+
+def check_dates_not_closed(
+    dates_to_check: list[date | str | None],
+    closed_dates: set[date] | None = None,
+) -> None:
+    """Raise DayClosedError if any supplied date is currently Closed."""
+    parsed_targets: list[date] = []
+    for raw in dates_to_check:
+        d = raw if isinstance(raw, date) else _parse_optional_date(raw)
+        if d is not None:
+            parsed_targets.append(d)
+    if not parsed_targets:
+        return
+
+    closed_set = closed_dates if closed_dates is not None else get_closed_dates()
+    blocked = sorted({d for d in parsed_targets if d in closed_set})
+    if blocked:
+        raise DayClosedError(blocked)
+
+
+def find_later_closed_dates(
+    target_date: date,
+    day_closes: list[dict[str, Any]],
+) -> list[date]:
+    """Return sorted dates strictly after target_date that currently have status Closed."""
+    later: list[date] = []
+    for row in day_closes:
+        if row.get("status") != "Closed":
+            continue
+        d = _parse_optional_date(row.get("close_date"))
+        if d is not None and d > target_date:
+            later.append(d)
+    return sorted(set(later))
+
+
+def compute_day_close_preview(
+    close_date: date,
+    wallet: dict[str, Any],
+    transactions: list[dict[str, Any]],
+    transfers: list[dict[str, Any]],
+) -> dict[str, Decimal]:
+    """Compute exact Step 6 Day Close preview figures matching ph_close_day SQL.
+
+    opening_cash = wallet balance at end of (close_date - 1 day), respecting opening_date.
+    expected_cash = opening_cash + day In - day Out + day Transfers In - day Transfers Out.
+    ph_opening_balances entries never affect Day Close.
+    """
+    wallet_id = wallet["id"]
+    opening_date = _parse_optional_date(wallet.get("opening_date"))
+    prev_date = close_date - timedelta(days=1)
+
+    prev_bal = compute_wallet_balance(
+        account=wallet,
+        transactions=transactions,
+        transfers=transfers,
+        as_of_date=prev_date,
+    )
+    opening_cash = prev_bal["balance"]
+
+    total_in = Decimal("0.00")
+    total_out = Decimal("0.00")
+    transfers_in = Decimal("0.00")
+    transfers_out = Decimal("0.00")
+
+    for tx in transactions:
+        if tx.get("account_id") != wallet_id:
+            continue
+        tx_date = _parse_optional_date(tx.get("txn_date"))
+        if tx_date != close_date:
+            continue
+        if opening_date is not None and tx_date < opening_date:
+            continue
+        amt = Decimal(str(tx.get("amount") or 0)).quantize(Decimal("0.01"))
+        if tx.get("direction") == "In":
+            total_in += amt
+        elif tx.get("direction") == "Out":
+            total_out += amt
+
+    for tr in transfers:
+        tr_date = _parse_optional_date(tr.get("transfer_date"))
+        if tr_date != close_date:
+            continue
+        if opening_date is not None and tr_date < opening_date:
+            continue
+        amt = Decimal(str(tr.get("amount") or 0)).quantize(Decimal("0.01"))
+        if tr.get("to_account_id") == wallet_id:
+            transfers_in += amt
+        if tr.get("from_account_id") == wallet_id:
+            transfers_out += amt
+
+    expected_cash = (
+        opening_cash + total_in - total_out + transfers_in - transfers_out
+    ).quantize(Decimal("0.01"))
+
+    return {
+        "opening_cash": opening_cash,
+        "total_in": total_in,
+        "total_out": total_out,
+        "transfers_in": transfers_in,
+        "transfers_out": transfers_out,
+        "expected_cash": expected_cash,
+    }
+
+
+def get_unclosed_earlier_dates(
+    close_date: date,
+    wallet: dict[str, Any],
+    day_closes: list[dict[str, Any]],
+    transactions: list[dict[str, Any]],
+    transfers: list[dict[str, Any]],
+) -> list[date]:
+    """List earlier dates (after wallet opening_date) before close_date not currently Closed."""
+    wallet_id = wallet.get("id")
+    opening_date = _parse_optional_date(wallet.get("opening_date"))
+    closed_set = get_closed_dates(day_closes)
+
+    candidate_dates: set[date] = set()
+    for tx in transactions:
+        if tx.get("account_id") != wallet_id:
+            continue
+        d = _parse_optional_date(tx.get("txn_date"))
+        if d is not None and d < close_date and (opening_date is None or d >= opening_date):
+            candidate_dates.add(d)
+
+    for tr in transfers:
+        if wallet_id not in (tr.get("from_account_id"), tr.get("to_account_id")):
+            continue
+        d = _parse_optional_date(tr.get("transfer_date"))
+        if d is not None and d < close_date and (opening_date is None or d >= opening_date):
+            candidate_dates.add(d)
+
+    # Also check calendar days from opening_date (or earliest known close) up to close_date - 1
+    # capped at 60 days so old empty history doesn't overwhelm the warning.
+    range_start: date | None = opening_date
+    if range_start is None:
+        all_known = [_parse_optional_date(r.get("close_date")) for r in day_closes]
+        valid_known = [d for d in all_known if d is not None and d < close_date]
+        if valid_known:
+            range_start = min(valid_known)
+    if range_start is not None and range_start < close_date:
+        capped_start = max(range_start, close_date - timedelta(days=60))
+        cur = capped_start
+        while cur < close_date:
+            candidate_dates.add(cur)
+            cur += timedelta(days=1)
+
+    return sorted(d for d in candidate_dates if d not in closed_set)
+
+
+def recheck_closed_days(
+    day_closes: list[dict[str, Any]],
+    accounts: list[dict[str, Any]],
+    transactions: list[dict[str, Any]],
+    transfers: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Recompute opening and expected cash for every Closed row once using pre-fetched data."""
+    acc_map = {a["id"]: a for a in accounts}
+    results: dict[str, dict[str, Any]] = {}
+
+    for row in day_closes:
+        cdate_str = str(row.get("close_date", ""))[:10]
+        if row.get("status") != "Closed":
+            results[cdate_str] = {
+                "recheck_status": "-",
+                "recomputed_opening_cash": None,
+                "recomputed_expected_cash": None,
+            }
+            continue
+
+        cdate = _parse_optional_date(row.get("close_date"))
+        wallet = acc_map.get(row.get("wallet_id"))
+        if cdate is None or wallet is None:
+            results[cdate_str] = {
+                "recheck_status": "UNKNOWN",
+                "recomputed_opening_cash": None,
+                "recomputed_expected_cash": None,
+            }
+            continue
+
+        preview = compute_day_close_preview(
+            close_date=cdate,
+            wallet=wallet,
+            transactions=transactions,
+            transfers=transfers,
+        )
+        saved_opening = Decimal(str(row.get("opening_cash") or 0)).quantize(Decimal("0.01"))
+        saved_expected = Decimal(str(row.get("expected_cash") or 0)).quantize(Decimal("0.01"))
+        is_same = (
+            preview["opening_cash"] == saved_opening
+            and preview["expected_cash"] == saved_expected
+        )
+        results[cdate_str] = {
+            "recheck_status": "OK" if is_same else "CHANGED",
+            "recomputed_opening_cash": preview["opening_cash"],
+            "recomputed_expected_cash": preview["expected_cash"],
+        }
+
+    return results
+
+
+def close_day(
+    close_date: date,
+    wallet_id: str,
+    actual_cash: Any,
+    remarks: str | None = None,
+    wallets: list[dict[str, Any]] | None = None,
+    existing_closes: list[dict[str, Any]] | None = None,
+    transactions: list[dict[str, Any]] | None = None,
+    transfers: list[dict[str, Any]] | None = None,
+    today_ist: date | None = None,
+) -> dict[str, Any]:
+    """Validate Day Close rules and invoke atomic Postgres RPC ph_close_day."""
+    if not isinstance(close_date, date):
+        raise ValueError("Valid date is required / सही तारीख चुनें।")
+
+    ist_today = today_ist or get_ist_today()
+    if close_date > ist_today:
+        raise ValueError(
+            f"Close date ({close_date.strftime('%d-%m-%Y')}) cannot be in the future. / "
+            "भविष्य की तारीख बंद नहीं की जा सकती।"
+        )
+
+    clean_wallet_id = (wallet_id or "").strip()
+    if not clean_wallet_id:
+        raise ValueError("Cash wallet is required / कृपया नकद वॉलेट चुनें।")
+
+    all_wallets = wallets if wallets is not None else fetch_accounts(active_only=False)
+    wallet = next((w for w in all_wallets if w.get("id") == clean_wallet_id), None)
+    if wallet is None:
+        raise ValueError("Selected wallet not found / चुना गया वॉलेट नहीं मिला।")
+    if wallet.get("account_type") != "Cash":
+        raise ValueError(
+            "Only a Cash wallet can be used for Day Close / केवल Cash वॉलेट से ही दिन बंद किया जा सकता है।"
+        )
+
+    opening_date = _parse_optional_date(wallet.get("opening_date"))
+    if opening_date is not None and close_date < opening_date:
+        raise ValueError(
+            "This date is before the wallet's opening date, nothing to close. / "
+            "यह तारीख वॉलेट की ओपनिंग तारीख से पहले की है, बंद करने के लिए कुछ नहीं है।"
+        )
+
+    if actual_cash is None or str(actual_cash).strip() == "":
+        raise ValueError("Actual counted cash is required / कृपया गिना गया नकद लिखें।")
+    try:
+        dec_actual = Decimal(str(actual_cash)).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError) as exc:
+        raise ValueError("Invalid actual cash amount / कृपया सही रकम लिखें।") from exc
+    if dec_actual < Decimal("0.00"):
+        raise ValueError("Actual cash cannot be negative / नकद रकम 0 से कम नहीं हो सकती।")
+
+    closes = existing_closes if existing_closes is not None else fetch_day_closes()
+    if close_date in get_closed_dates(closes):
+        raise ValueError(
+            f"Date {close_date.strftime('%d-%m-%Y')} is already Closed. Reopen it first if needed. / "
+            "यह तारीख पहले से बंद (Closed) है।"
+        )
+
+    txs = transactions if transactions is not None else fetch_transactions()
+    trs = transfers if transfers is not None else fetch_transfers()
+    preview = compute_day_close_preview(close_date, wallet, txs, trs)
+    diff = (dec_actual - preview["expected_cash"]).quantize(Decimal("0.01"))
+    clean_remarks = (remarks or "").strip() or None
+    if diff != Decimal("0.00") and not clean_remarks:
+        raise ValueError(
+            "Remarks are required when actual cash differs from expected cash. / "
+            "अंतर (difference) होने पर कारण / टिप्पणी लिखना ज़रूरी है।"
+        )
+
+    resp = (
+        get_supabase()
+        .rpc(
+            "ph_close_day",
+            {
+                "p_close_date": close_date.isoformat(),
+                "p_wallet_id": clean_wallet_id,
+                "p_actual_cash": float(dec_actual),
+                "p_remarks": clean_remarks,
+            },
+        )
+        .execute()
+    )
+    data = resp.data
+    if isinstance(data, list):
+        if not data:
+            raise RuntimeError("Could not close the day.")
+        return data[0]
+    if not data:
+        raise RuntimeError("Could not close the day.")
+    return data
+
+
+def reopen_day(
+    close_date: date,
+    reason: str,
+    existing_closes: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Validate Reopen rules and invoke atomic Postgres RPC ph_reopen_day."""
+    if not isinstance(close_date, date):
+        raise ValueError("Valid date is required / सही तारीख चुनें।")
+
+    clean_reason = (reason or "").strip()
+    if len(clean_reason) < 5:
+        raise ValueError(
+            "A reason of at least 5 characters is required to reopen a closed day. / "
+            "बंद दिन को फिर से खोलने के लिए कम से कम 5 अक्षरों का कारण लिखना ज़रूरी है।"
+        )
+
+    closes = existing_closes if existing_closes is not None else fetch_day_closes()
+    if close_date not in get_closed_dates(closes):
+        raise ValueError(
+            f"Only a Closed date can be reopened ({close_date.strftime('%d-%m-%Y')} is not Closed). / "
+            "केवल बंद (Closed) तारीख को ही फिर से खोला जा सकता है।"
+        )
+
+    resp = (
+        get_supabase()
+        .rpc(
+            "ph_reopen_day",
+            {
+                "p_close_date": close_date.isoformat(),
+                "p_reason": clean_reason,
+            },
+        )
+        .execute()
+    )
+    data = resp.data
+    if isinstance(data, list):
+        if not data:
+            raise RuntimeError("Could not reopen the day.")
+        return data[0]
+    if not data:
+        raise RuntimeError("Could not reopen the day.")
+    return data

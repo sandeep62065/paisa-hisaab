@@ -89,6 +89,33 @@ _TABLE_COLUMNS: dict[str, list[str]] = {
         "remarks",
         "created_at",
     ],
+    "ph_day_closes": [
+        "id",
+        "close_date",
+        "wallet_id",
+        "opening_cash",
+        "total_in",
+        "total_out",
+        "transfers_in",
+        "transfers_out",
+        "expected_cash",
+        "actual_cash",
+        "difference",
+        "remarks",
+        "status",
+        "closed_at",
+        "reopened_at",
+    ],
+    "ph_day_close_log": [
+        "id",
+        "close_date",
+        "action",
+        "reason",
+        "expected_cash",
+        "actual_cash",
+        "difference",
+        "created_at",
+    ],
 }
 
 
@@ -129,12 +156,16 @@ def main() -> None:
     c2.metric("Categories", counts["ph_categories"])
     c3.metric("People", counts["ph_people"])
 
-    c4, c5, c6, c7, c8 = st.columns(5)
+    c4, c5, c6, c7 = st.columns(4)
     c4.metric("Opening Balances", counts["ph_opening_balances"])
     c5.metric("Wallets", counts["ph_accounts"])
     c6.metric("Transfers", counts["ph_transfers"])
     c7.metric("Import Batches", counts["ph_import_batches"])
+
+    c8, c9, c10 = st.columns(3)
     c8.metric("Nikasi Settlements", counts["ph_nikasi_settlements"])
+    c9.metric("Day Closes", counts["ph_day_closes"])
+    c10.metric("Day Close Log", counts["ph_day_close_log"])
 
     excel_bytes = ui.build_excel_bytes(sheets)
     today_str = db.get_ist_today().isoformat()
@@ -173,7 +204,7 @@ def main() -> None:
             width="stretch",
         )
     st.caption(
-        f"Excel: `{excel_filename}` (8 sheets) | JSON: `{json_filename}` (all 8 tables)"
+        f"Excel: `{excel_filename}` (10 sheets) | JSON: `{json_filename}` (all 10 tables)"
     )
 
 

@@ -184,9 +184,60 @@ def require_auth() -> bool:
     return False
 
 
+def show_closed_day_error(
+    exc_or_dates: Exception | list[date] | set[date] | date | str | None,
+    extra_note: str | None = None,
+) -> None:
+    """Display a clear closed-day block message naming the date(s) and linking to Day Close."""
+    dates_list: list[date] = []
+    if isinstance(exc_or_dates, db.DayClosedError):
+        dates_list = list(exc_or_dates.closed_dates)
+    elif isinstance(exc_or_dates, (list, set, tuple)):
+        for item in exc_or_dates:
+            parsed = item if isinstance(item, date) else db._parse_optional_date(item)
+            if parsed is not None:
+                dates_list.append(parsed)
+    elif isinstance(exc_or_dates, (date, str)):
+        parsed = exc_or_dates if isinstance(exc_or_dates, date) else db._parse_optional_date(exc_or_dates)
+        if parsed is not None:
+            dates_list.append(parsed)
+
+    dates_list = sorted(set(dates_list))
+    if dates_list:
+        date_str = ", ".join(d.strftime("%d-%m-%Y") for d in dates_list)
+        msg = (
+            f"Date {date_str}: Day is closed, reopen it on the Day Close page. / "
+            f"तारीख {date_str} का हिसाब बंद (Closed) है — पहले Day Close पेज पर जाकर इसे फिर से खोलें।"
+        )
+    elif isinstance(exc_or_dates, Exception):
+        msg = f"{exc_or_dates} — Day is closed, reopen it on the Day Close page."
+    else:
+        msg = (
+            "Day is closed, reopen it on the Day Close page. / "
+            "यह दिन बंद (Closed) है — पहले Day Close पेज पर जाकर इसे फिर से खोलें।"
+        )
+
+    if extra_note:
+        msg = f"{msg}\n\n{extra_note}"
+
+    st.error(msg)
+    try:
+        st.page_link(
+            "pages/day_close.py",
+            label="Go to Day Close / दिन का हिसाब खोलें",
+            icon="🔒",
+        )
+    except Exception:
+        st.info("Open **Day Close / दिन का हिसाब** from the left menu to reopen this date.")
+
+
 def show_friendly_error(exc: Exception, context: str = "Action failed") -> None:
     """Display a clear, beginner-friendly error message."""
-    if isinstance(exc, db.ConfigError):
+    if isinstance(exc, db.DayClosedError):
+        show_closed_day_error(exc)
+    elif "closed" in str(exc).lower() and "reopen" in str(exc).lower():
+        show_closed_day_error(exc)
+    elif isinstance(exc, db.ConfigError):
         st.error(str(exc))
     elif isinstance(exc, ValueError):
         st.error(str(exc))

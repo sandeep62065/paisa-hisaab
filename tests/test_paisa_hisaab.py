@@ -6,7 +6,8 @@ import io
 import json
 import os
 import sys
-from datetime import date, datetime
+from contextlib import ExitStack
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
@@ -673,6 +674,8 @@ def test_backup_excel_and_json_export() -> None:
         ],
         "ph_import_batches": [],
         "ph_nikasi_settlements": [],
+        "ph_day_closes": [],
+        "ph_day_close_log": [],
     }
     at = AppTest.from_file(str(PROJECT_DIR / "pages/backup.py"), default_timeout=10)
     at.session_state["auth_logged_in"] = True
@@ -684,7 +687,7 @@ def test_backup_excel_and_json_export() -> None:
         labels = [b.label for b in download_btns]
         assert any("Excel" in lbl for lbl in labels)
         assert any("JSON" in lbl for lbl in labels)
-        assert len(at.metric) == 8
+        assert len(at.metric) == 10
 
         serialized = json.dumps(
             {
@@ -704,6 +707,8 @@ def test_backup_excel_and_json_export() -> None:
             "ph_transfers",
             "ph_import_batches",
             "ph_nikasi_settlements",
+            "ph_day_closes",
+            "ph_day_close_log",
         }
 
 
@@ -771,6 +776,7 @@ def test_all_pages_render() -> None:
                 patch("db.fetch_accounts", return_value=fake_accounts),
                 patch("db.fetch_transactions", return_value=fake_txns),
                 patch("db.get_transaction_nikasi_lock_reason", return_value=None),
+                patch("db.get_closed_dates", return_value=set()),
             ],
         ),
         (
@@ -799,6 +805,7 @@ def test_all_pages_render() -> None:
                 patch("db.fetch_transactions", return_value=fake_txns),
                 patch("db.fetch_transfers", return_value=fake_transfers),
                 patch("db.wallet_has_entries", return_value=True),
+                patch("db.fetch_day_closes", return_value=[]),
             ],
         ),
         (
@@ -806,6 +813,7 @@ def test_all_pages_render() -> None:
             [
                 patch("db.fetch_accounts", return_value=fake_accounts),
                 patch("db.fetch_transfers", return_value=fake_transfers),
+                patch("db.get_closed_dates", return_value=set()),
             ],
         ),
         (
@@ -815,6 +823,16 @@ def test_all_pages_render() -> None:
                 patch("db.fetch_people", return_value=fake_people),
                 patch("db.fetch_accounts", return_value=fake_accounts),
                 patch("db.fetch_import_batches", return_value=[]),
+            ],
+        ),
+        (
+            "pages/day_close.py",
+            [
+                patch("db.fetch_accounts", return_value=fake_accounts),
+                patch("db.fetch_day_closes", return_value=[]),
+                patch("db.fetch_transactions", return_value=fake_txns),
+                patch("db.fetch_transfers", return_value=fake_transfers),
+                patch("db.fetch_day_close_logs", return_value=[]),
             ],
         ),
         (
@@ -839,6 +857,8 @@ def test_all_pages_render() -> None:
                         "ph_transfers": fake_transfers,
                         "ph_import_batches": [],
                         "ph_nikasi_settlements": [],
+                        "ph_day_closes": [],
+                        "ph_day_close_log": [],
                     },
                 )
             ],
@@ -848,24 +868,10 @@ def test_all_pages_render() -> None:
     for page_file, patches in page_configs:
         at = AppTest.from_file(str(PROJECT_DIR / page_file), default_timeout=10)
         at.session_state["auth_logged_in"] = True
-        with patches[0]:
-            if len(patches) == 1:
-                at.run()
-            elif len(patches) == 2:
-                with patches[1]:
-                    at.run()
-            elif len(patches) == 3:
-                with patches[1], patches[2]:
-                    at.run()
-            elif len(patches) == 4:
-                with patches[1], patches[2], patches[3]:
-                    at.run()
-            elif len(patches) == 5:
-                with patches[1], patches[2], patches[3], patches[4]:
-                    at.run()
-            elif len(patches) == 6:
-                with patches[1], patches[2], patches[3], patches[4], patches[5]:
-                    at.run()
+        with ExitStack() as stack:
+            for p in patches:
+                stack.enter_context(p)
+            at.run()
         assert not at.exception, f"Exception on {page_file}: {at.exception}"
 
 
@@ -1005,6 +1011,7 @@ def test_import_duplicates_opening_date_and_all_or_nothing() -> None:
 
     # All-or-nothing rollback test: simulate failure during bulk_insert_transactions
     with (
+        patch("db.get_closed_dates", return_value=set()),
         patch("db.create_person", return_value={"id": "p_new", "name": "New Person"}) as m_cp,
         patch("db.create_import_batch", return_value={"id": "b_1"}) as m_cb,
         patch("db.bulk_insert_transactions", side_effect=RuntimeError("DB write failed")),
@@ -1020,6 +1027,7 @@ def test_import_duplicates_opening_date_and_all_or_nothing() -> None:
 
     # Successful import tags batch_id and respects include_duplicates flag
     with (
+        patch("db.get_closed_dates", return_value=set()),
         patch("db.create_person", return_value={"id": "p_new", "name": "New Person"}),
         patch("db.create_import_batch", return_value={"id": "b_2"}) as m_cb2,
         patch("db.bulk_insert_transactions", return_value=[{"id": "x"}]) as m_bulk,
@@ -1303,6 +1311,8 @@ def test_nikasi_atomic_rpc_wallet_impact_and_double_click() -> None:
     with (
         patch("db.get_supabase", return_value=_MockClient()),
         patch("db.get_ist_today", return_value=today_fixed),
+        patch("db.get_closed_dates", return_value=set()),
+        patch("db._fetch_single_date", return_value=date(2026, 12, 12)),
     ):
         # 1. All-or-nothing check: RPC failure leaves 0 settlements and no orphan In txn
         state["fail_next_rpc"] = True
@@ -1414,6 +1424,7 @@ def test_nikasi_edit_delete_blocks_and_ui() -> None:
             "db.get_transaction_nikasi_lock_reason",
             return_value="This Counter Nikasi entry has settlement(s) and cannot be edited or deleted here.",
         ),
+        patch("db.get_closed_dates", return_value=set()),
     ):
         at_tx.run()
         assert not at_tx.exception
@@ -1422,3 +1433,400 @@ def test_nikasi_edit_delete_blocks_and_ui() -> None:
         del_btn = [b for b in at_tx.button if "Delete Permanently" in b.label][0]
         assert save_btn.disabled is True
         assert del_btn.disabled is True
+
+
+def test_day_close_calculation_and_validation_rules() -> None:
+    cash_wallet = {
+        "id": "a_cash",
+        "name": "Cash / नकद",
+        "account_type": "Cash",
+        "opening_balance": 10000.0,
+        "opening_date": "2026-12-01",
+        "is_active": True,
+    }
+    bank_wallet = {
+        "id": "a_bank",
+        "name": "Bank / बैंक",
+        "account_type": "Bank",
+        "opening_balance": 0.0,
+        "opening_date": "2026-12-01",
+        "is_active": True,
+    }
+    wallets = [cash_wallet, bank_wallet]
+    txs = [
+        # Ignored (before opening_date 2026-12-01)
+        {"id": "t0", "txn_date": "2026-11-30", "direction": "In", "amount": 9999.0, "account_id": "a_cash"},
+        # Prior date (2026-12-09): +500 -200 => prev balance 10,300
+        {"id": "t1", "txn_date": "2026-12-09", "direction": "In", "amount": 500.0, "account_id": "a_cash"},
+        {"id": "t2", "txn_date": "2026-12-09", "direction": "Out", "amount": 200.0, "account_id": "a_cash"},
+        # Close date (2026-12-10): +3000 In, -1000 Out
+        {"id": "t3", "txn_date": "2026-12-10", "direction": "In", "amount": 3000.0, "account_id": "a_cash"},
+        {"id": "t4", "txn_date": "2026-12-10", "direction": "Out", "amount": 1000.0, "account_id": "a_cash"},
+        # Different wallet on close date -> ignored
+        {"id": "t5", "txn_date": "2026-12-10", "direction": "In", "amount": 7000.0, "account_id": "a_bank"},
+    ]
+    trs = [
+        # Transfer out from cash on 2026-12-10 (-500)
+        {
+            "id": "tr1",
+            "transfer_date": "2026-12-10",
+            "from_account_id": "a_cash",
+            "to_account_id": "a_bank",
+            "amount": 500.0,
+        },
+        # Future transfer ignored
+        {
+            "id": "tr2",
+            "transfer_date": "2026-12-11",
+            "from_account_id": "a_bank",
+            "to_account_id": "a_cash",
+            "amount": 250.0,
+        },
+    ]
+
+    preview = db.compute_day_close_preview(date(2026, 12, 10), cash_wallet, txs, trs)
+    # opening_cash = 10000 + 500 - 200 = 10300; expected = 10300 + 3000 - 1000 - 500 = 11800
+    assert preview["opening_cash"] == Decimal("10300.00")
+    assert preview["total_in"] == Decimal("3000.00")
+    assert preview["total_out"] == Decimal("1000.00")
+    assert preview["transfers_in"] == Decimal("0.00")
+    assert preview["transfers_out"] == Decimal("500.00")
+    assert preview["expected_cash"] == Decimal("11800.00")
+
+    today_fixed = date(2026, 12, 17)
+
+    # Before wallet opening_date check (both backend and UI)
+    with pytest.raises(ValueError, match="before the wallet's opening date, nothing to close"):
+        db.close_day(
+            close_date=date(2026, 11, 30),
+            wallet_id="a_cash",
+            actual_cash=10000,
+            remarks=None,
+            wallets=wallets,
+            existing_closes=[],
+            transactions=txs,
+            transfers=trs,
+            today_ist=today_fixed,
+        )
+
+    at_dc = AppTest.from_file(str(PROJECT_DIR / "pages/day_close.py"), default_timeout=10)
+    at_dc.session_state["auth_logged_in"] = True
+    at_dc.session_state["dc_date"] = date(2026, 11, 30)
+    with (
+        patch("db.fetch_accounts", return_value=wallets),
+        patch("db.fetch_day_closes", return_value=[]),
+        patch("db.fetch_transactions", return_value=txs),
+        patch("db.fetch_transfers", return_value=trs),
+        patch("db.fetch_day_close_logs", return_value=[]),
+        patch("db.get_ist_today", return_value=today_fixed),
+    ):
+        at_dc.run()
+        assert not at_dc.exception
+        assert any("before the wallet's opening date, nothing to close" in e.value for e in at_dc.error)
+        close_btn = [b for b in at_dc.button if "Close this day" in b.label][0]
+        assert close_btn.disabled is True
+
+    # Future date blocked
+    with pytest.raises(ValueError, match="future"):
+        db.close_day(
+            date(2026, 12, 18), "a_cash", 10000, None, wallets, [], txs, trs, today_ist=today_fixed
+        )
+
+    # Non-Cash wallet blocked
+    with pytest.raises(ValueError, match="Cash wallet"):
+        db.close_day(
+            date(2026, 12, 10), "a_bank", 0, None, wallets, [], txs, trs, today_ist=today_fixed
+        )
+
+    # Negative cash blocked
+    with pytest.raises(ValueError, match="negative"):
+        db.close_day(
+            date(2026, 12, 10), "a_cash", -1, "oops", wallets, [], txs, trs, today_ist=today_fixed
+        )
+
+    # Difference != 0 requires remarks
+    with pytest.raises(ValueError, match="Remarks are required"):
+        db.close_day(
+            date(2026, 12, 10), "a_cash", 11700, "   ", wallets, [], txs, trs, today_ist=today_fixed
+        )
+
+    # Double close blocked
+    already_closed = [{"id": "dc1", "close_date": "2026-12-10", "status": "Closed", "wallet_id": "a_cash"}]
+    with pytest.raises(ValueError, match="already Closed"):
+        db.close_day(
+            date(2026, 12, 10), "a_cash", 11800, None, wallets, already_closed, txs, trs, today_ist=today_fixed
+        )
+
+    # Mocked RPC close and reopen
+    class _FakeResp:
+        def __init__(self, data):
+            self.data = data
+
+    class _FakeRpcCall:
+        def __init__(self, fn_name, params):
+            self.fn_name = fn_name
+            self.params = params
+
+        def execute(self):
+            return _FakeResp({"close_date": self.params["p_close_date"], "status": "Closed" if self.fn_name == "ph_close_day" else "Reopened"})
+
+    class _FakeClient:
+        def rpc(self, fn_name, params):
+            return _FakeRpcCall(fn_name, params)
+
+    with patch("db.get_supabase", return_value=_FakeClient()):
+        closed_res = db.close_day(
+            date(2026, 12, 10), "a_cash", 11700, "Short by 100", wallets, [], txs, trs, today_ist=today_fixed
+        )
+        assert closed_res["status"] == "Closed"
+
+        # Reopen rules: reason >= 5 chars and must be Closed
+        with pytest.raises(ValueError, match="5 characters"):
+            db.reopen_day(date(2026, 12, 10), "abc", existing_closes=already_closed)
+        with pytest.raises(ValueError, match="Only a Closed date"):
+            db.reopen_day(date(2026, 12, 11), "Valid reason here", existing_closes=already_closed)
+        reopened_res = db.reopen_day(
+            date(2026, 12, 10), "Forgot bill in drawer", existing_closes=already_closed
+        )
+        assert reopened_res["status"] == "Reopened"
+
+
+def test_day_close_stale_check_and_reopen_warning() -> None:
+    cash_wallet = {
+        "id": "a_cash",
+        "name": "Cash / नकद",
+        "account_type": "Cash",
+        "opening_balance": 10000.0,
+        "opening_date": "2026-12-09",
+        "is_active": True,
+    }
+    txs = [
+        # Dec 9 initially had In 1000 -> end bal 11000; suppose user reopened Dec 9 & added In 500 -> end bal 11500
+        {"id": "t1", "txn_date": "2026-12-09", "direction": "In", "amount": 1000.0, "account_id": "a_cash"},
+        {"id": "t2", "txn_date": "2026-12-09", "direction": "In", "amount": 500.0, "account_id": "a_cash"},
+        {"id": "t3", "txn_date": "2026-12-10", "direction": "In", "amount": 2000.0, "account_id": "a_cash"},
+    ]
+    closes = [
+        {
+            "id": "dc_9",
+            "close_date": "2026-12-09",
+            "wallet_id": "a_cash",
+            "wallet_name": "Cash / नकद",
+            "opening_cash": 10000.0,
+            "total_in": 1000.0,
+            "total_out": 0.0,
+            "transfers_in": 0.0,
+            "transfers_out": 0.0,
+            "expected_cash": 11000.0,
+            "actual_cash": 11000.0,
+            "difference": 0.0,
+            "remarks": None,
+            "status": "Closed",
+        },
+        {
+            "id": "dc_10",
+            "close_date": "2026-12-10",
+            "wallet_id": "a_cash",
+            "wallet_name": "Cash / नकद",
+            # Stale saved opening_cash was 11000 instead of new 11500
+            "opening_cash": 11000.0,
+            "total_in": 2000.0,
+            "total_out": 0.0,
+            "transfers_in": 0.0,
+            "transfers_out": 0.0,
+            "expected_cash": 13000.0,
+            "actual_cash": 13000.0,
+            "difference": 0.0,
+            "remarks": None,
+            "status": "Closed",
+        },
+        {
+            "id": "dc_11",
+            "close_date": "2026-12-11",
+            "wallet_id": "a_cash",
+            "wallet_name": "Cash / नकद",
+            # Saved correctly matches 11500 + 2000 = 13500
+            "opening_cash": 13500.0,
+            "total_in": 0.0,
+            "total_out": 0.0,
+            "transfers_in": 0.0,
+            "transfers_out": 0.0,
+            "expected_cash": 13500.0,
+            "actual_cash": 13500.0,
+            "difference": 0.0,
+            "remarks": None,
+            "status": "Closed",
+        },
+    ]
+
+    later = db.find_later_closed_dates(date(2026, 12, 9), closes)
+    assert later == [date(2026, 12, 10), date(2026, 12, 11)]
+
+    rc = db.recheck_closed_days(closes, [cash_wallet], txs, [])
+    assert rc["2026-12-09"]["recheck_status"] == "CHANGED"
+    assert rc["2026-12-09"]["recomputed_expected_cash"] == Decimal("11500.00")
+    assert rc["2026-12-10"]["recheck_status"] == "CHANGED"
+    assert rc["2026-12-10"]["recomputed_expected_cash"] == Decimal("13500.00")
+    assert rc["2026-12-11"]["recheck_status"] == "OK"
+
+    # UI verifies stale warning on Reopen form AND Re-check column in History
+    at_dc = AppTest.from_file(str(PROJECT_DIR / "pages/day_close.py"), default_timeout=10)
+    at_dc.session_state["auth_logged_in"] = True
+    at_dc.session_state["dc_date"] = date(2026, 12, 9)
+    with (
+        patch("db.fetch_accounts", return_value=[cash_wallet]),
+        patch("db.fetch_day_closes", return_value=closes),
+        patch("db.fetch_transactions", return_value=txs),
+        patch("db.fetch_transfers", return_value=[]),
+        patch("db.fetch_day_close_logs", return_value=[]),
+        patch("db.get_ist_today", return_value=date(2026, 12, 17)),
+    ):
+        at_dc.run()
+        assert not at_dc.exception
+        assert any(
+            "Changing this day can make the saved opening cash of later closed days wrong"
+            in w.value
+            for w in at_dc.warning
+        )
+        hist_df = at_dc.dataframe[0].value
+        assert "Re-check / दोबारा जाँच" in hist_df.columns
+        statuses = dict(zip(hist_df["Date / तारीख"], hist_df["Re-check / दोबारा जाँच"]))
+        assert statuses["11-12-2026"] == "OK"
+        assert "CHANGED" in statuses["10-12-2026"]
+
+
+def test_day_close_locks_all_write_paths_and_import_preview() -> None:
+    closed_date = date(2026, 12, 10)
+    closed_set = {closed_date}
+    cats = [{"id": "c1", "name": "Business / व्यापार", "direction_type": "Both", "is_active": True}]
+    people = [{"id": "p1", "name": "Ramesh", "person_type": "Staff", "is_active": True}]
+    accounts = _sample_accounts()
+
+    # 1. All db mutation helpers raise DayClosedError with required message + date
+    with (
+        patch("db.get_closed_dates", return_value=closed_set),
+        patch("db.fetch_accounts", return_value=accounts),
+        patch("db.fetch_categories", return_value=cats),
+        patch("db.get_transaction_nikasi_lock_reason", return_value=None),
+        patch("db._fetch_single_date", return_value=closed_date),
+    ):
+        for call in (
+            lambda: db.insert_transaction(closed_date, "In", 100, "c1", account_id="a_cash"),
+            lambda: db.update_transaction("tx1", closed_date, "In", 100, "c1", account_id="a_cash"),
+            lambda: db.delete_transaction("tx1"),
+            lambda: db.create_transfer(closed_date, "a_cash", "a_bank", 100),
+            lambda: db.update_transfer("tr1", closed_date, "a_cash", "a_bank", 100),
+            lambda: db.delete_transfer("tr1"),
+            lambda: db.settle_nikasi_entry(
+                {"id": "tx_n", "txn_date": "2026-12-09", "amount": 500},
+                closed_date,
+                "Adjusted",
+                100,
+                existing_settlements=[],
+            ),
+            lambda: db.undo_nikasi_settlement("s1"),
+        ):
+            with pytest.raises(db.DayClosedError) as exc_info:
+                call()
+            assert "Day is closed, reopen it on the Day Close page" in str(exc_info.value)
+            assert "10-12-2026" in str(exc_info.value)
+
+    # Wallet opening balance lock when Cash wallet has Closed days
+    with patch(
+        "db.fetch_day_closes",
+        return_value=[{"close_date": "2026-12-10", "wallet_id": "a_cash", "status": "Closed"}],
+    ):
+        with pytest.raises(db.DayClosedError, match="Day is closed, reopen it on the Day Close page"):
+            db.set_account_opening_balance("a_cash", 5000, date(2026, 12, 1))
+
+    # Import Undo blocked if batch contains any transaction on a closed date
+    with (
+        patch("db.fetch_import_batches", return_value=[{"id": "b1", "status": "Imported", "rows_imported": 1}]),
+        patch(
+            "db.fetch_batch_transactions",
+            return_value=[{"id": "t1", "txn_date": "2026-12-10", "updated_at": None}],
+        ),
+        patch("db.get_closed_dates", return_value=closed_set),
+    ):
+        with pytest.raises(db.DayClosedError, match="Day is closed, reopen it on the Day Close page"):
+            db.undo_import_batch("b1")
+
+    # 2. Import preview marks rows on closed date as ERROR with exact message
+    df_imp = pd.DataFrame(
+        [
+            {"Date": "10-12-2026", "In/Out": "In", "Amount": 250, "Category": "Business / व्यापार", "Person": "", "Wallet": "Cash / नकद", "Purpose": "Locked day", "Remarks": ""},
+            {"Date": "11-12-2026", "In/Out": "In", "Amount": 250, "Category": "Business / व्यापार", "Person": "", "Wallet": "Cash / नकद", "Purpose": "Open day", "Remarks": ""},
+        ]
+    )
+    analysis = importer.analyze_import_rows(
+        df_imp,
+        cats,
+        people,
+        accounts,
+        existing_transactions=[],
+        today_ist=date(2026, 12, 17),
+        closed_dates=closed_set,
+    )
+    assert analysis["error_count"] == 1
+    assert analysis["ok_count"] == 1
+    assert analysis["rows"][0]["status"] == "ERROR"
+    assert "Day is closed, reopen it on the Day Close page" in analysis["rows"][0]["reason"]
+    assert analysis["closed_day_dates"] == [closed_date]
+
+    # 3. Quick Entry & Transactions UI block messages display closed date and Day Close text
+    at_qe = AppTest.from_file(str(PROJECT_DIR / "pages/quick_entry.py"), default_timeout=10)
+    at_qe.session_state["auth_logged_in"] = True
+    with (
+        patch("db.fetch_today_summary", return_value={"total_in": Decimal("0.00"), "total_out": Decimal("0.00"), "net": Decimal("0.00")}),
+        patch("db.fetch_categories", return_value=cats),
+        patch("db.fetch_people", return_value=people),
+        patch("db.fetch_accounts", return_value=accounts),
+        patch("db.fetch_recent_transactions", return_value=[]),
+        patch("db.get_closed_dates", return_value=closed_set),
+    ):
+        at_qe.run()
+        at_qe.date_input(key="qe_txn_date").set_value(closed_date)
+        at_qe.number_input(key="qe_amount").set_value(100.0)
+        save_btn = [b for b in at_qe.button if b.label == "Save / सेव करें"][0]
+        save_btn.click().run()
+        assert not at_qe.exception
+        assert any(
+            "10-12-2026" in e.value and "Day is closed, reopen it on the Day Close page" in e.value
+            for e in at_qe.error
+        )
+
+    closed_tx = [
+        {
+            "id": "tx_closed",
+            "txn_date": "2026-12-10",
+            "direction": "In",
+            "amount": 100.0,
+            "category_id": "c1",
+            "category_name": "Business / व्यापार",
+            "person_id": None,
+            "person_name": "",
+            "account_id": "a_cash",
+            "account_name": "Cash / नकद",
+            "payment_mode": "Cash",
+            "purpose": "Sale",
+            "remarks": "",
+            "created_at": "2026-12-10T00:00:00Z",
+        }
+    ]
+    at_tx = AppTest.from_file(str(PROJECT_DIR / "pages/transactions.py"), default_timeout=10)
+    at_tx.session_state["auth_logged_in"] = True
+    with (
+        patch("db.fetch_entries_missing_person", return_value=[]),
+        patch("db.fetch_categories", return_value=cats),
+        patch("db.fetch_people", return_value=people),
+        patch("db.fetch_accounts", return_value=accounts),
+        patch("db.fetch_transactions", return_value=closed_tx),
+        patch("db.get_transaction_nikasi_lock_reason", return_value=None),
+        patch("db.get_closed_dates", return_value=closed_set),
+    ):
+        at_tx.run()
+        assert not at_tx.exception
+        assert any(
+            "10-12-2026" in e.value and "Day is closed, reopen it on the Day Close page" in e.value
+            for e in at_tx.error
+        )

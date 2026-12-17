@@ -102,3 +102,18 @@
 - Data protection: block editing/deleting settled Counter Nikasi entries or linked `Nikasi Wapas` transactions on Transactions page; block Step 4 Import Undo if any batch row has a Nikasi settlement or is a linked return transaction.
 - Backup (Excel + JSON): include `ph_nikasi_settlements`; Khata unaffected.
 - Add pytest tests for status math, date rules, atomic RPC / double-click over-settlement, Returned vs Adjusted wallet/daily impact, undo order, import undo block, and edit/delete blocks; run full suite; commit `"Step 5 nikasi status"` and tag `step5-nikasi-status` locally; show full final `step5.sql`, <=30-line plain-text Verification Report, and manual test plan.
+
+---
+
+## Step 6 Day Close
+- Re-read `docs/PROMPT_LOG.md` and all `docs/CHECKLIST_*.md`, re-run tests, verify clean git, tag `before-day-close`; show plan, file list, and full `step6.sql` and wait for OK.
+- Database (`step6.sql`, additive only, safe to run twice, RLS enabled, no data deleted):
+  - `ph_day_closes` (unique `close_date`, `wallet_id`, `opening_cash`, `total_in`, `total_out`, `transfers_in`, `transfers_out`, `expected_cash`, `actual_cash >= 0`, `difference`, `remarks`, `status` `'Closed'`/`'Reopened'`, `closed_at`, `reopened_at`).
+  - `ph_day_close_log` (append-only via `BEFORE UPDATE OR DELETE` trigger `trg_ph_day_close_log_append_only` raising `"The Day Close log cannot be changed."`).
+  - Atomic RPC `ph_close_day(p_close_date, p_wallet_id, p_actual_cash, p_remarks)` recomputing figures from DB (no future IST date, `actual_cash >= 0`, Cash-type wallet, reject `p_close_date < opening_date`, remarks required on diff != 0, reject already Closed) and `ph_reopen_day(p_close_date, p_reason)` (reason >= 5 chars, only Closed). Restrict to `service_role`; update `ph_settle_nikasi` category check to `IS DISTINCT FROM`.
+  - Lock triggers (`BEFORE INSERT OR UPDATE OR DELETE`) on `ph_transactions`, `ph_transfers`, `ph_nikasi_settlements` blocking operations touching a Closed date.
+- Python preview/calculation (`compute_day_close_preview`), stale re-check (`recheck_closed_days`), and later-closed warning (`find_later_closed_dates`).
+- New page **Day Close / दिन का हिसाब**: date & Cash wallet picker, preview metrics, live colored difference, remarks enforcement, `opening_date` block disabling Close button, unclosed earlier dates warning, close confirmation, read-only Closed view + Reopen form (stale later-closed warning), History table (month & difference filters, `Re-check / दोबारा जाँच` column computed once from fetched data, Excel/CSV export), and Audit Log view.
+- App-level lock handling across Quick Entry, Transactions edit/delete, Transfers, Counter Nikasi settle/undo, Import (preview `ERROR` + undo block), and Wallets, naming the date, exact text `"Day is closed, reopen it on the Day Close page"`, and `st.page_link` to `pages/day_close.py`.
+- Backup (Excel + JSON): include `ph_day_closes` and `ph_day_close_log`.
+- Add pytest tests for calculation, rules, stale re-check, reopen warning, all write-path locks, and import preview/undo blocks; commit `"Step 6 day close"` and tag `step6-day-close` locally (do not push); show only changed/added `step6.sql` parts, <=30-line Verification Report, and manual test plan.

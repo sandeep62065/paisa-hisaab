@@ -413,13 +413,15 @@ def analyze_import_rows(
     auto_create_people: bool = False,
     fill_blank_dates: bool = False,
     today_ist: date | None = None,
+    closed_dates: set[date] | None = None,
 ) -> dict[str, Any]:
-    """Validate every row, detect duplicates & wallet opening-date warnings without saving."""
+    """Validate every row, detect duplicates, closed days & opening-date warnings without saving."""
     cat_by_key = {lookup_key(c["name"]): c for c in categories}
     people_by_key = {lookup_key(p["name"]): p for p in people}
     acc_by_key = {lookup_key(a["name"]): a for a in accounts}
     default_cash_id = db.get_default_cash_account_id(accounts)
     acc_by_id = {a["id"]: a for a in accounts}
+    closed_set = closed_dates or set()
 
     existing_dupes = set()
     for tx in existing_transactions:
@@ -443,6 +445,7 @@ def analyze_import_rows(
     error_count = 0
     duplicate_count = 0
     before_opening_count = 0
+    closed_day_dates_hit: set[date] = set()
     last_valid_date: date | None = None
 
     for idx, raw in df.iterrows():
@@ -469,6 +472,14 @@ def analyze_import_rows(
                 last_valid_date = parsed_date
             except ValueError as exc:
                 errors.append(str(exc))
+
+        if parsed_date is not None and parsed_date in closed_set:
+            closed_day_dates_hit.add(parsed_date)
+            errors.append(
+                f"Date {parsed_date.strftime('%d-%m-%Y')}: "
+                "Day is closed, reopen it on the Day Close page / "
+                "इस तारीख का हिसाब बंद (Closed) है।"
+            )
 
         parsed_dir: str | None = None
         try:
@@ -617,6 +628,7 @@ def analyze_import_rows(
         "error_count": error_count,
         "duplicate_count": duplicate_count,
         "before_opening_count": before_opening_count,
+        "closed_day_dates": sorted(closed_day_dates_hit),
         "new_people": list(new_people_map.values()),
     }
 
@@ -655,6 +667,8 @@ def execute_import_batch(
 
     if not to_import:
         raise ValueError("No rows selected for import. / इम्पोर्ट के लिए कोई सही एंट्री नहीं है।")
+
+    db.check_dates_not_closed([r["txn_date"] for r in to_import])
 
     rows_total = len(all_rows)
     rows_imported = len(to_import)

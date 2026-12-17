@@ -293,6 +293,25 @@ def _render_opening_balance_tab(all_accounts: list[dict]) -> None:
     )
     account = acc_map[selected_id]
 
+    try:
+        wallet_closed_dates = sorted(
+            {
+                d
+                for dc in db.fetch_day_closes()
+                if dc.get("status") == "Closed" and dc.get("wallet_id") == selected_id
+                for d in (db._parse_optional_date(dc.get("close_date")),)
+                if d is not None
+            }
+        )
+    except Exception:
+        wallet_closed_dates = []
+
+    if wallet_closed_dates:
+        ui.show_closed_day_error(
+            wallet_closed_dates,
+            extra_note="Changing opening balance or opening date affects these closed days.",
+        )
+
     cur_ob = float(account.get("opening_balance") or 0.0)
     cur_date = db._parse_optional_date(account.get("opening_date"))
 

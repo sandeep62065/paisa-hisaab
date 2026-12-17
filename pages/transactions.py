@@ -68,6 +68,15 @@ def _render_edit_delete_section(
     if nikasi_lock_reason:
         st.warning(nikasi_lock_reason)
 
+    entry_date = date.fromisoformat(str(entry["txn_date"])[:10])
+    try:
+        closed_dates = db.get_closed_dates()
+    except Exception:
+        closed_dates = set()
+
+    if entry_date in closed_dates:
+        ui.show_closed_day_error(entry_date)
+
     tab_edit, tab_delete = st.tabs(
         ["Edit Entry / बदलें", "Delete Entry / हटाएँ"]
     )
@@ -208,6 +217,9 @@ def _render_edit_delete_section(
                     f"Person is required for '{edit_cat_name}'. / "
                     f"'{edit_cat_name}' के लिए व्यक्ति चुनना जरूरी है।"
                 )
+            elif entry_date in closed_dates or edit_date in closed_dates:
+                blocked = [d for d in (entry_date, edit_date) if d in closed_dates]
+                ui.show_closed_day_error(blocked)
             else:
                 try:
                     db.update_transaction(
@@ -247,9 +259,12 @@ def _render_edit_delete_section(
             key=f"del_btn_{selected_id}",
         ):
             try:
-                db.delete_transaction(selected_id)
-                st.session_state["tx_flash_toast"] = "Entry deleted! / एंट्री हटा दी गई!"
-                st.rerun()
+                if entry_date in closed_dates:
+                    ui.show_closed_day_error(entry_date)
+                else:
+                    db.delete_transaction(selected_id)
+                    st.session_state["tx_flash_toast"] = "Entry deleted! / एंट्री हटा दी गई!"
+                    st.rerun()
             except Exception as exc:
                 ui.show_friendly_error(exc, "Could not delete entry")
 

@@ -231,7 +231,8 @@ BEGIN
     FROM public.ph_categories
     WHERE id = v_nikasi.category_id;
 
-    IF v_nikasi.direction <> 'Out' OR v_nikasi_cat_name <> 'Counter Nikasi / काउंटर निकासी' THEN
+    IF v_nikasi.direction IS DISTINCT FROM 'Out'
+       OR v_nikasi_cat_name IS DISTINCT FROM 'Counter Nikasi / काउंटर निकासी' THEN
         RAISE EXCEPTION 'Selected transaction is not a Counter Nikasi Out entry.';
     END IF;
 
@@ -341,3 +342,321 @@ GRANT EXECUTE ON FUNCTION public.ph_settle_nikasi(uuid, date, text, numeric, uui
 
 REVOKE EXECUTE ON FUNCTION public.ph_undo_nikasi_settlement(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ph_undo_nikasi_settlement(uuid) TO service_role;
+
+-- ============================================================================
+-- Step 6: Day Close & Lock Triggers
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS ph_day_closes (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    close_date date NOT NULL UNIQUE,
+    wallet_id uuid NOT NULL REFERENCES ph_accounts(id) ON DELETE RESTRICT,
+    opening_cash numeric(14, 2) NOT NULL,
+    total_in numeric(14, 2) NOT NULL,
+    total_out numeric(14, 2) NOT NULL,
+    transfers_in numeric(14, 2) NOT NULL,
+    transfers_out numeric(14, 2) NOT NULL,
+    expected_cash numeric(14, 2) NOT NULL,
+    actual_cash numeric(14, 2) NOT NULL CHECK (actual_cash >= 0),
+    difference numeric(14, 2) NOT NULL,
+    remarks text,
+    status text NOT NULL CHECK (status IN ('Closed', 'Reopened')),
+    closed_at timestamptz NOT NULL DEFAULT now(),
+    reopened_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS idx_ph_day_closes_status_date
+    ON ph_day_closes (status, close_date DESC);
+
+ALTER TABLE ph_day_closes ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS ph_day_close_log (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    close_date date NOT NULL,
+    action text NOT NULL CHECK (action IN ('Closed', 'Reopened')),
+    reason text,
+    expected_cash numeric(14, 2) NOT NULL,
+    actual_cash numeric(14, 2) NOT NULL,
+    difference numeric(14, 2) NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ph_day_close_log_date
+    ON ph_day_close_log (close_date DESC, created_at DESC);
+
+ALTER TABLE ph_day_close_log ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION public.ph_protect_day_close_log()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+    RAISE EXCEPTION 'The Day Close log cannot be changed.';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_ph_day_close_log_append_only ON public.ph_day_close_log;
+CREATE TRIGGER trg_ph_day_close_log_append_only
+    BEFORE UPDATE OR DELETE ON public.ph_day_close_log
+    FOR EACH ROW EXECUTE FUNCTION public.ph_protect_day_close_log();
+
+CREATE OR REPLACE FUNCTION public.ph_close_day(
+    p_close_date date,
+    p_wallet_id uuid,
+    p_actual_cash numeric,
+    p_remarks text DEFAULT NULL
+)
+RETURNS public.ph_day_closes
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+    v_ist_today date;
+    v_wallet public.ph_accounts%ROWTYPE;
+    v_existing public.ph_day_closes%ROWTYPE;
+    v_prev_date date;
+    v_prev_in numeric(14, 2);
+    v_prev_out numeric(14, 2);
+    v_prev_tr_in numeric(14, 2);
+    v_prev_tr_out numeric(14, 2);
+    v_opening_cash numeric(14, 2);
+    v_day_in numeric(14, 2);
+    v_day_out numeric(14, 2);
+    v_day_tr_in numeric(14, 2);
+    v_day_tr_out numeric(14, 2);
+    v_expected numeric(14, 2);
+    v_actual numeric(14, 2);
+    v_diff numeric(14, 2);
+    v_clean_remarks text;
+    v_saved public.ph_day_closes%ROWTYPE;
+BEGIN
+    IF p_close_date IS NULL THEN
+        RAISE EXCEPTION 'Close date is required.';
+    END IF;
+    v_ist_today := (now() AT TIME ZONE 'Asia/Kolkata')::date;
+    IF p_close_date > v_ist_today THEN
+        RAISE EXCEPTION 'Close date (%) cannot be in the future (IST today is %).', p_close_date, v_ist_today;
+    END IF;
+
+    IF p_wallet_id IS NULL THEN
+        RAISE EXCEPTION 'Cash wallet is required.';
+    END IF;
+    SELECT * INTO v_wallet FROM public.ph_accounts WHERE id = p_wallet_id;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Selected wallet not found.';
+    END IF;
+    IF v_wallet.account_type IS DISTINCT FROM 'Cash' THEN
+        RAISE EXCEPTION 'Only a wallet of type Cash can be used for Day Close.';
+    END IF;
+
+    IF v_wallet.opening_date IS NOT NULL AND p_close_date < v_wallet.opening_date THEN
+        RAISE EXCEPTION 'This date is before the wallet''s opening date, nothing to close.';
+    END IF;
+
+    IF p_actual_cash IS NULL THEN
+        RAISE EXCEPTION 'Actual counted cash is required.';
+    END IF;
+    v_actual := round(p_actual_cash::numeric, 2);
+    IF v_actual < 0 THEN
+        RAISE EXCEPTION 'Actual cash cannot be negative.';
+    END IF;
+
+    SELECT * INTO v_existing
+    FROM public.ph_day_closes
+    WHERE close_date = p_close_date
+    FOR UPDATE;
+
+    IF FOUND AND v_existing.status = 'Closed' THEN
+        RAISE EXCEPTION 'This date (%) is already closed. Reopen it first if you need to re-close.', p_close_date;
+    END IF;
+
+    v_prev_date := p_close_date - 1;
+
+    SELECT
+        COALESCE(SUM(CASE WHEN direction = 'In' THEN amount ELSE 0 END), 0)::numeric(14, 2),
+        COALESCE(SUM(CASE WHEN direction = 'Out' THEN amount ELSE 0 END), 0)::numeric(14, 2)
+    INTO v_prev_in, v_prev_out
+    FROM public.ph_transactions
+    WHERE account_id = p_wallet_id
+      AND txn_date <= v_prev_date
+      AND (v_wallet.opening_date IS NULL OR txn_date >= v_wallet.opening_date);
+
+    SELECT
+        COALESCE(SUM(CASE WHEN to_account_id = p_wallet_id THEN amount ELSE 0 END), 0)::numeric(14, 2),
+        COALESCE(SUM(CASE WHEN from_account_id = p_wallet_id THEN amount ELSE 0 END), 0)::numeric(14, 2)
+    INTO v_prev_tr_in, v_prev_tr_out
+    FROM public.ph_transfers
+    WHERE transfer_date <= v_prev_date
+      AND (v_wallet.opening_date IS NULL OR transfer_date >= v_wallet.opening_date);
+
+    v_opening_cash := (
+        COALESCE(v_wallet.opening_balance, 0) + v_prev_in - v_prev_out + v_prev_tr_in - v_prev_tr_out
+    )::numeric(14, 2);
+
+    SELECT
+        COALESCE(SUM(CASE WHEN direction = 'In' THEN amount ELSE 0 END), 0)::numeric(14, 2),
+        COALESCE(SUM(CASE WHEN direction = 'Out' THEN amount ELSE 0 END), 0)::numeric(14, 2)
+    INTO v_day_in, v_day_out
+    FROM public.ph_transactions
+    WHERE account_id = p_wallet_id
+      AND txn_date = p_close_date
+      AND (v_wallet.opening_date IS NULL OR txn_date >= v_wallet.opening_date);
+
+    SELECT
+        COALESCE(SUM(CASE WHEN to_account_id = p_wallet_id THEN amount ELSE 0 END), 0)::numeric(14, 2),
+        COALESCE(SUM(CASE WHEN from_account_id = p_wallet_id THEN amount ELSE 0 END), 0)::numeric(14, 2)
+    INTO v_day_tr_in, v_day_tr_out
+    FROM public.ph_transfers
+    WHERE transfer_date = p_close_date
+      AND (v_wallet.opening_date IS NULL OR transfer_date >= v_wallet.opening_date);
+
+    v_expected := (v_opening_cash + v_day_in - v_day_out + v_day_tr_in - v_day_tr_out)::numeric(14, 2);
+    v_diff := (v_actual - v_expected)::numeric(14, 2);
+    v_clean_remarks := NULLIF(btrim(COALESCE(p_remarks, '')), '');
+
+    IF v_diff <> 0 AND v_clean_remarks IS NULL THEN
+        RAISE EXCEPTION 'Remarks are required when actual cash differs from expected cash (difference: %).', v_diff;
+    END IF;
+
+    INSERT INTO public.ph_day_closes (
+        close_date, wallet_id, opening_cash, total_in, total_out,
+        transfers_in, transfers_out, expected_cash, actual_cash,
+        difference, remarks, status, closed_at, reopened_at
+    ) VALUES (
+        p_close_date, p_wallet_id, v_opening_cash, v_day_in, v_day_out,
+        v_day_tr_in, v_day_tr_out, v_expected, v_actual,
+        v_diff, v_clean_remarks, 'Closed', now(), NULL
+    )
+    ON CONFLICT (close_date) DO UPDATE SET
+        wallet_id = EXCLUDED.wallet_id,
+        opening_cash = EXCLUDED.opening_cash,
+        total_in = EXCLUDED.total_in,
+        total_out = EXCLUDED.total_out,
+        transfers_in = EXCLUDED.transfers_in,
+        transfers_out = EXCLUDED.transfers_out,
+        expected_cash = EXCLUDED.expected_cash,
+        actual_cash = EXCLUDED.actual_cash,
+        difference = EXCLUDED.difference,
+        remarks = EXCLUDED.remarks,
+        status = 'Closed',
+        closed_at = now(),
+        reopened_at = NULL
+    RETURNING * INTO v_saved;
+
+    INSERT INTO public.ph_day_close_log (
+        close_date, action, reason, expected_cash, actual_cash, difference
+    ) VALUES (
+        p_close_date, 'Closed', v_clean_remarks, v_expected, v_actual, v_diff
+    );
+
+    RETURN v_saved;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.ph_reopen_day(
+    p_close_date date,
+    p_reason text
+)
+RETURNS public.ph_day_closes
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+    v_clean_reason text;
+    v_existing public.ph_day_closes%ROWTYPE;
+    v_saved public.ph_day_closes%ROWTYPE;
+BEGIN
+    IF p_close_date IS NULL THEN
+        RAISE EXCEPTION 'Close date is required.';
+    END IF;
+    v_clean_reason := btrim(COALESCE(p_reason, ''));
+    IF length(v_clean_reason) < 5 THEN
+        RAISE EXCEPTION 'A reason of at least 5 characters is required to reopen a closed day.';
+    END IF;
+
+    SELECT * INTO v_existing
+    FROM public.ph_day_closes
+    WHERE close_date = p_close_date
+    FOR UPDATE;
+
+    IF NOT FOUND OR v_existing.status IS DISTINCT FROM 'Closed' THEN
+        RAISE EXCEPTION 'Only a Closed date can be reopened (% is not Closed).', p_close_date;
+    END IF;
+
+    UPDATE public.ph_day_closes
+    SET status = 'Reopened',
+        reopened_at = now()
+    WHERE id = v_existing.id
+    RETURNING * INTO v_saved;
+
+    INSERT INTO public.ph_day_close_log (
+        close_date, action, reason, expected_cash, actual_cash, difference
+    ) VALUES (
+        p_close_date, 'Reopened', v_clean_reason,
+        v_existing.expected_cash, v_existing.actual_cash, v_existing.difference
+    );
+
+    RETURN v_saved;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.ph_enforce_day_not_closed()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+    v_old_date date;
+    v_new_date date;
+BEGIN
+    IF TG_TABLE_NAME = 'ph_transactions' THEN
+        IF TG_OP IN ('UPDATE', 'DELETE') THEN v_old_date := OLD.txn_date; END IF;
+        IF TG_OP IN ('INSERT', 'UPDATE') THEN v_new_date := NEW.txn_date; END IF;
+    ELSIF TG_TABLE_NAME = 'ph_transfers' THEN
+        IF TG_OP IN ('UPDATE', 'DELETE') THEN v_old_date := OLD.transfer_date; END IF;
+        IF TG_OP IN ('INSERT', 'UPDATE') THEN v_new_date := NEW.transfer_date; END IF;
+    ELSIF TG_TABLE_NAME = 'ph_nikasi_settlements' THEN
+        IF TG_OP IN ('UPDATE', 'DELETE') THEN v_old_date := OLD.settle_date; END IF;
+        IF TG_OP IN ('INSERT', 'UPDATE') THEN v_new_date := NEW.settle_date; END IF;
+    END IF;
+
+    IF v_old_date IS NOT NULL AND EXISTS (
+        SELECT 1 FROM public.ph_day_closes WHERE close_date = v_old_date AND status = 'Closed'
+    ) THEN
+        RAISE EXCEPTION 'This date (%) is closed. Reopen the day first on the Day Close page.', v_old_date;
+    END IF;
+
+    IF v_new_date IS NOT NULL AND v_new_date IS DISTINCT FROM v_old_date AND EXISTS (
+        SELECT 1 FROM public.ph_day_closes WHERE close_date = v_new_date AND status = 'Closed'
+    ) THEN
+        RAISE EXCEPTION 'This date (%) is closed. Reopen the day first on the Day Close page.', v_new_date;
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_ph_transactions_day_lock ON public.ph_transactions;
+CREATE TRIGGER trg_ph_transactions_day_lock
+    BEFORE INSERT OR UPDATE OR DELETE ON public.ph_transactions
+    FOR EACH ROW EXECUTE FUNCTION public.ph_enforce_day_not_closed();
+
+DROP TRIGGER IF EXISTS trg_ph_transfers_day_lock ON public.ph_transfers;
+CREATE TRIGGER trg_ph_transfers_day_lock
+    BEFORE INSERT OR UPDATE OR DELETE ON public.ph_transfers
+    FOR EACH ROW EXECUTE FUNCTION public.ph_enforce_day_not_closed();
+
+DROP TRIGGER IF EXISTS trg_ph_nikasi_settlements_day_lock ON public.ph_nikasi_settlements;
+CREATE TRIGGER trg_ph_nikasi_settlements_day_lock
+    BEFORE INSERT OR UPDATE OR DELETE ON public.ph_nikasi_settlements
+    FOR EACH ROW EXECUTE FUNCTION public.ph_enforce_day_not_closed();
+
+REVOKE EXECUTE ON FUNCTION public.ph_close_day(date, uuid, numeric, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ph_close_day(date, uuid, numeric, text) TO service_role;
+
+REVOKE EXECUTE ON FUNCTION public.ph_reopen_day(date, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ph_reopen_day(date, text) TO service_role;

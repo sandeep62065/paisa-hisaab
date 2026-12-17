@@ -320,6 +320,15 @@ def main() -> None:
             return
 
         try:
+            closed_dates = db.get_closed_dates()
+        except Exception:
+            closed_dates = set()
+
+        if txn_date in closed_dates:
+            ui.show_closed_day_error(txn_date)
+            return
+
+        try:
             db.insert_transaction(
                 txn_date=txn_date,
                 direction=current_dir,

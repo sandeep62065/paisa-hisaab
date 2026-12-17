@@ -1,0 +1,11 @@
+# Paisa Hisaab — Step 6 Checklist (Day Close / दिन का हिसाब)
+
+- [x] **DONE** — `step6.sql`: `ph_day_closes` + `ph_day_close_log` tables with RLS enabled, unique `close_date`, append-only `trg_ph_day_close_log_append_only` (`BEFORE UPDATE OR DELETE`).
+- [x] **DONE** — `step6.sql`: Atomic Postgres RPC `ph_close_day` (recomputes figures from DB, IST future-date block, `actual_cash >= 0`, Cash-type wallet check, `p_close_date < opening_date` block, nonzero-diff remarks check, double-close block) & `ph_reopen_day` (`>= 5` char reason, only `Closed`), restricted to `service_role`.
+- [x] **DONE** — `step6.sql`: Lock triggers (`BEFORE INSERT OR UPDATE OR DELETE`) on `ph_transactions`, `ph_transfers`, `ph_nikasi_settlements`, plus safe `IS DISTINCT FROM` update in `ph_settle_nikasi`. *(Triggers & RPCs verified statically; must be proven on real Supabase after running `step6.sql`.)*
+- [x] **DONE** — `db.compute_day_close_preview`, `db.close_day`, `db.reopen_day`, `db.get_closed_dates`, `db.check_dates_not_closed`, `db.find_later_closed_dates`, `db.recheck_closed_days`, and `db.get_unclosed_earlier_dates`.
+- [x] **DONE** — `pages/day_close.py` + `app.py`: preview metrics, live colored difference, remarks enforcement, `opening_date` block disabling Close button, unclosed earlier dates warning, Closed view + Reopen form with later-closed-days stale warning, History (`Re-check / दोबारा जाँच` column computed once, filters, Excel/CSV export), Audit Log.
+- [x] **DONE** — Proactive closed-day lock checks (`ui.show_closed_day_error` naming date + exact `"Day is closed, reopen it on the Day Close page"` + `st.page_link`) across Quick Entry, Transactions edit/delete, Transfers, Counter Nikasi settle/undo, Import (preview `ERROR` + undo block), and Wallets opening balance.
+- [x] **DONE** — Backup (`pages/backup.py` & `db.fetch_all_tables_for_backup`) updated to 10 sheets/tables (`ph_day_closes`, `ph_day_close_log`).
+- [x] **DONE** — Pytest tests for Day Close preview calculation, `opening_date` / future / remarks / double-close / reopen rules, stale re-check & warning, write-path locks across pages, and Import preview/undo blocks (mocked DB).
+- [x] **DONE** — Local commit `"Step 6 day close"` with tag `"step6-day-close"` (not pushed to GitHub).

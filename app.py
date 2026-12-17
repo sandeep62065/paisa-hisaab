@@ -69,6 +69,11 @@ pages = [
         icon="📥",
     ),
     st.Page(
+        "pages/day_close.py",
+        title="Day Close / दिन का हिसाब",
+        icon="🔒",
+    ),
+    st.Page(
         "pages/people.py",
         title="People / लोग",
         icon="👥",
