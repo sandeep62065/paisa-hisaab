@@ -2176,7 +2176,18 @@ def test_all_pages_render_and_xss_under_every_theme() -> None:
 
 def test_style_definitions_and_chooser() -> None:
     assert ui.DEFAULT_STYLE == "Modern Cards"
-    expected_styles = ["Modern Cards", "Bahi-Khata", "Compact Pro", "Soft Glass", "Big Touch"]
+    expected_styles = [
+        "Modern Cards",
+        "Bahi-Khata",
+        "Compact Pro",
+        "Soft Glass",
+        "Big Touch",
+        "Minimal Paper",
+        "Bold Sharp",
+        "Pill Rounded",
+        "Wide Desk",
+        "Newspaper Classic",
+    ]
     assert list(ui.STYLES.keys()) == expected_styles
 
     for sname, sdict in ui.STYLES.items():

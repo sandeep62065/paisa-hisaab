@@ -740,6 +740,121 @@ STYLES: dict[str, dict[str, Any]] = {
         "toggle_height": "68px",
         "nav_position": "top",
     },
+    "Minimal Paper": {
+        "font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "heading_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "number_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "base_font_size": "15px",
+        "heading_scale": "1.38rem",
+        "heading_style": "minimal",
+        "radius_panel": "8px",
+        "radius_card": "4px",
+        "radius_button": "6px",
+        "radius_input": "6px",
+        "card_mode": "minimal-line",
+        "header_mode": "title-strip",
+        "container_padding": "1.5rem 1.8rem 2.5rem",
+        "block_gap": "1.05rem",
+        "table_mode": "ruled",
+        "table_cell_pad": "9px 12px",
+        "table_font_size": "0.91rem",
+        "button_height": "44px",
+        "button_font_size": "0.95rem",
+        "toggle_height": "52px",
+        "nav_position": "sidebar",
+    },
+    "Bold Sharp": {
+        "font_family": '"Segoe UI", Arial, Helvetica, sans-serif',
+        "heading_font_family": '"Arial Black", "Segoe UI", Arial, sans-serif',
+        "number_font_family": 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        "base_font_size": "15px",
+        "heading_scale": "1.45rem",
+        "heading_style": "bold-sharp",
+        "radius_panel": "0px",
+        "radius_card": "0px",
+        "radius_button": "0px",
+        "radius_input": "0px",
+        "card_mode": "bold-sharp",
+        "header_mode": "gradient-banner",
+        "container_padding": "1.35rem 1.65rem 2.3rem",
+        "block_gap": "0.9rem",
+        "table_mode": "zebra",
+        "table_cell_pad": "9px 12px",
+        "table_font_size": "0.92rem",
+        "button_height": "46px",
+        "button_font_size": "0.98rem",
+        "toggle_height": "56px",
+        "nav_position": "sidebar",
+    },
+    "Pill Rounded": {
+        "font_family": '"Trebuchet MS", "Segoe UI", Roboto, sans-serif',
+        "heading_font_family": '"Trebuchet MS", "Segoe UI", Roboto, sans-serif',
+        "number_font_family": '"Trebuchet MS", "Segoe UI", Roboto, sans-serif',
+        "base_font_size": "15.5px",
+        "heading_scale": "1.45rem",
+        "heading_style": "pill-soft",
+        "radius_panel": "26px",
+        "radius_card": "20px",
+        "radius_button": "999px",
+        "radius_input": "16px",
+        "card_mode": "pill-soft",
+        "header_mode": "gradient-banner",
+        "container_padding": "1.45rem 1.8rem 2.5rem",
+        "block_gap": "0.95rem",
+        "table_mode": "zebra",
+        "table_cell_pad": "10px 13px",
+        "table_font_size": "0.93rem",
+        "button_height": "48px",
+        "button_font_size": "0.98rem",
+        "toggle_height": "56px",
+        "nav_position": "sidebar",
+    },
+    "Wide Desk": {
+        "font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "heading_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "number_font_family": 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        "base_font_size": "14.5px",
+        "heading_scale": "1.28rem",
+        "heading_style": "wide-desk",
+        "radius_panel": "10px",
+        "radius_card": "8px",
+        "radius_button": "7px",
+        "radius_input": "6px",
+        "card_mode": "wide-desk",
+        "header_mode": "thin-bar",
+        "container_padding": "1.05rem 1.4rem 1.8rem",
+        "block_gap": "0.65rem",
+        "table_mode": "compact",
+        "table_cell_pad": "6px 10px",
+        "table_font_size": "0.87rem",
+        "button_height": "42px",
+        "button_font_size": "0.92rem",
+        "toggle_height": "48px",
+        "nav_position": "sidebar",
+    },
+    "Newspaper Classic": {
+        "font_family": 'Georgia, Cambria, "Times New Roman", serif',
+        "heading_font_family": 'Georgia, "Times New Roman", serif',
+        "number_font_family": 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        "base_font_size": "15.5px",
+        "heading_scale": "1.48rem",
+        "heading_style": "classic-statement",
+        "radius_panel": "2px",
+        "radius_card": "0px",
+        "radius_button": "2px",
+        "radius_input": "2px",
+        "card_mode": "classic-statement",
+        "header_mode": "title-strip",
+        "container_padding": "1.35rem 1.65rem 2.2rem",
+        "block_gap": "0.85rem",
+        "table_mode": "ruled",
+        "table_cell_pad": "8px 10px",
+        "table_font_size": "0.91rem",
+        "button_height": "44px",
+        "button_font_size": "0.94rem",
+        "toggle_height": "52px",
+        "nav_position": "sidebar",
+    },
 }
 
 # Backward-compatible reference to the default palette
@@ -927,6 +1042,9 @@ def apply_base_styles() -> None:
     big_touch_css = ""
     glass_header_css = ""
 
+    container_max_width = "1320px" if s["card_mode"] == "wide-desk" else "1020px"
+    extra_style_css = ""
+
     if s["card_mode"] == "double-border":  # Bahi-Khata
         if not is_dark:
             container_bg = "#FFFDF7"
@@ -942,6 +1060,35 @@ def apply_base_styles() -> None:
         )
     elif s["card_mode"] == "flat-border":  # Compact Pro
         card_extra_css = "box-shadow: none;"
+    elif s["card_mode"] == "minimal-line":  # Minimal Paper
+        card_extra_css = (
+            f"border: none; border-top: 2px solid {t['primary']}; "
+            f"border-bottom: 1px solid {t['border_light']}; box-shadow: none;"
+        )
+    elif s["card_mode"] == "bold-sharp":  # Bold Sharp
+        card_extra_css = (
+            f"border: 2px solid {t['primary']}; "
+            f"box-shadow: 4px 4px 0px {t['primary']};"
+        )
+        extra_style_css = f"""
+        .block-container h1, .block-container h2, .block-container h3 {{
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+        }}
+        div.stButton > button, div.stDownloadButton > button {{
+            box-shadow: 3px 3px 0px {t['text_dark']} !important;
+        }}
+        """
+    elif s["card_mode"] == "pill-soft":  # Pill Rounded
+        card_extra_css = "box-shadow: 0 6px 20px rgba(15, 23, 42, 0.07);"
+    elif s["card_mode"] == "wide-desk":  # Wide Desk
+        card_extra_css = "box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);"
+    elif s["card_mode"] == "classic-statement":  # Newspaper Classic
+        card_extra_css = (
+            f"border: 1px solid {t['border_light']}; "
+            f"border-top: 3px solid {t['primary']}; "
+            f"border-bottom: 2px solid {t['primary']}; box-shadow: none;"
+        )
     elif s["card_mode"] == "glass":  # Soft Glass
         container_bg = "rgba(19, 28, 46, 0.78)" if is_dark else "rgba(255, 255, 255, 0.72)"
         container_backdrop = (
@@ -1195,11 +1342,12 @@ def apply_base_styles() -> None:
             padding: {s['container_padding']};
             margin-top: 0.75rem;
             margin-bottom: 1.5rem;
-            max-width: 1020px;
-            box-shadow: {'0 8px 30px rgba(15, 23, 42, 0.1)' if s['card_mode'] == 'glass' else '0 6px 26px rgba(15, 23, 42, 0.08)'};
-            border: {'3px double ' + t['border_light'] if s['card_mode'] == 'double-border' else '1px solid var(--ph-border)'};
+            max-width: {container_max_width};
+            box-shadow: {'0 8px 30px rgba(15, 23, 42, 0.1)' if s['card_mode'] == 'glass' else ('6px 6px 0px ' + t['primary'] if s['card_mode'] == 'bold-sharp' else '0 6px 26px rgba(15, 23, 42, 0.08)')};
+            border: {'3px double ' + t['border_light'] if s['card_mode'] == 'double-border' else ('2px solid ' + t['primary'] if s['card_mode'] == 'bold-sharp' else '1px solid var(--ph-border)')};
             animation: phFadeIn 0.2s ease-out;
         }}
+        {extra_style_css}
         div[data-testid="stVerticalBlock"] {{
             gap: {s['block_gap']};
         }}

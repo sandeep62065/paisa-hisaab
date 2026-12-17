@@ -16,7 +16,7 @@
 - [x] **DONE** — Local commit `"Theme chooser"` with tag `step7b-themes` (not pushed to GitHub).
 
 ## Step 7c — Style Chooser
-- [x] **DONE** — `ui.py` defines `DEFAULT_STYLE = "Modern Cards"` and 5 complete named styles in `STYLES`: `Modern Cards`, `Bahi-Khata`, `Compact Pro`, `Soft Glass`, `Big Touch`.
+- [x] **DONE** — `ui.py` defines `DEFAULT_STYLE = "Modern Cards"` and 10 complete named styles in `STYLES`: `Modern Cards`, `Bahi-Khata`, `Compact Pro`, `Soft Glass`, `Big Touch`, `Minimal Paper`, `Bold Sharp`, `Pill Rounded`, `Wide Desk`, `Newspaper Classic`.
 - [x] **DONE** — `Style / रूप` selectbox alongside `Theme / थीम` in collapsed sidebar expander, plus on-page top-right `🎨 Look / रूप` popover, `?style=default` / `?theme=default` query reset, and `initial_sidebar_state="expanded"` when `Big Touch` is active.
 - [x] **DONE** — `st.navigation(..., position="top")` active for `Big Touch` (Streamlit `1.68.0`), grouped sidebar for all other styles; `db.py` & `importer.py` untouched.
 - [x] **DONE** — Pytest tests added & passing for style keys, `DEFAULT_STYLE`, selectors, query resets, mid-session sidebar <-> `Big Touch` persistence, all 11 pages × 5 styles + 2 Dark combinations rendering, and XSS escaping under every style.
