@@ -23,7 +23,7 @@ LOCKOUT_SECONDS = 60
 # THEMES — Change DEFAULT_THEME below to make another theme the default!
 # To remove the Theme Chooser later: delete `ui.render_theme_chooser()` in app.py.
 # ---------------------------------------------------------------------------
-DEFAULT_THEME: str = "Teal Blue"
+DEFAULT_THEME: str = "Official Navy"
 
 REQUIRED_THEME_KEYS: tuple[str, ...] = (
     "is_dark",

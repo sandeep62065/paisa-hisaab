@@ -1838,9 +1838,9 @@ def test_ui_xss_escaping_and_styled_table_rules() -> None:
     xss_bold = "<b>x</b>"
 
     # 1. Centralized palette & zero external font/CDN links in CSS
-    assert ui.PALETTE["primary_blue"] == "#1E3A8A"
-    assert ui.PALETTE["in_green"] == "#16A34A"
-    assert ui.PALETTE["out_red"] == "#DC2626"
+    assert ui.PALETTE["primary_blue"] == ui.THEMES[ui.DEFAULT_THEME]["primary"]
+    assert ui.PALETTE["in_green"] == ui.THEMES[ui.DEFAULT_THEME]["in_green"]
+    assert ui.PALETTE["out_red"] == ui.THEMES[ui.DEFAULT_THEME]["out_red"]
     rendered_blocks: list[str] = []
     with patch("streamlit.markdown", side_effect=lambda html_str, **kw: rendered_blocks.append(str(html_str))):
         ui.apply_base_styles()
@@ -1912,8 +1912,8 @@ def test_ui_xss_escaping_and_styled_table_rules() -> None:
 
 
 def test_theme_definitions_and_chooser() -> None:
-    # 1. Default theme is Teal Blue and all 5 named themes exist with complete variables
-    assert ui.DEFAULT_THEME == "Teal Blue"
+    # 1. Default theme is Official Navy and all named themes exist with complete variables
+    assert ui.DEFAULT_THEME == "Official Navy"
     expected_names = [
         "Teal Blue",
         "Saffron Maroon",
@@ -1972,7 +1972,7 @@ def test_theme_definitions_and_chooser() -> None:
         at_app.run()
         assert not at_app.exception
         theme_sb = at_app.sidebar.selectbox(key="ui_theme")
-        assert theme_sb.value == "Teal Blue"
+        assert theme_sb.value == "Official Navy"
         assert list(theme_sb.options) == expected_names
         assert any("Theme / थीम" in ex.label for ex in at_app.sidebar.expander)
 
@@ -1980,7 +1980,7 @@ def test_theme_definitions_and_chooser() -> None:
         at_sw = AppTest.from_string("import ui\nui.render_theme_chooser()\nui.apply_base_styles()\n", default_timeout=10)
         at_sw.run()
         assert not at_sw.exception
-        assert at_sw.selectbox(key="ui_theme").value == "Teal Blue"
+        assert at_sw.selectbox(key="ui_theme").value == "Official Navy"
         at_sw.selectbox(key="ui_theme").set_value("Dark").run()
         assert not at_sw.exception
         assert at_sw.selectbox(key="ui_theme").value == "Dark"
@@ -2242,7 +2242,7 @@ def test_style_definitions_and_chooser() -> None:
     ):
         ui.apply_query_param_resets()
         assert fake_ss["ui_style"] == "Modern Cards"
-        assert fake_ss["ui_theme"] == "Teal Blue"
+        assert fake_ss["ui_theme"] == "Official Navy"
 
     # Mid-session switch between sidebar style and Big Touch (top nav) keeps login, page & inputs
     nav_code = """import streamlit as st
