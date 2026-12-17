@@ -884,10 +884,21 @@ def test_import_parsing_and_validation() -> None:
     people = [{"id": "p1", "name": "Ramesh Kumar", "person_type": "Staff", "is_active": True}]
     accounts = _sample_accounts()
 
-    # Template Excel generation includes Entries + Instructions
-    tpl_bytes = importer.build_import_template_bytes(cats, accounts)
+    # Template Excel generation includes Entries, Instructions, hidden _Lists, and dropdowns
+    tpl_bytes = importer.build_import_template_bytes(cats, accounts, people)
     wb = openpyxl.load_workbook(io.BytesIO(tpl_bytes))
-    assert wb.sheetnames == ["Entries", "Instructions"]
+    assert wb.sheetnames == ["Entries", "Instructions", "_Lists"]
+    assert wb["_Lists"].sheet_state == "hidden"
+    dvs = wb["Entries"].data_validations.dataValidation
+    assert len(dvs) == 4
+    dv_formulas = {dv.formula1 for dv in dvs}
+    assert any("'$A$2:$A$5'" in f or "$A$2:$A$5" in f for f in dv_formulas)
+    assert any("$B$2:$B$4" in f for f in dv_formulas)
+    assert any("$C$2:$C$5" in f for f in dv_formulas)
+    assert any("$D$2:$D$2" in f for f in dv_formulas)
+    # Also verify load_uploaded_dataframe reads 'Entries' cleanly even with _Lists present
+    loaded_tpl = importer.load_uploaded_dataframe("template.xlsx", tpl_bytes)
+    assert len(loaded_tpl) == 2
 
     # Case & extra-space name matching + every validation rule
     df = pd.DataFrame(

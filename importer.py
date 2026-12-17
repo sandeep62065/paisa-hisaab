@@ -7,6 +7,8 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+import openpyxl
+from openpyxl.worksheet.datavalidation import DataValidation
 import pandas as pd
 
 import db
@@ -147,8 +149,9 @@ def parse_import_amount(value: Any) -> Decimal:
 def build_import_template_bytes(
     categories: list[dict[str, Any]],
     accounts: list[dict[str, Any]],
+    people: list[dict[str, Any]] | None = None,
 ) -> bytes:
-    """Create Excel template with 'Entries' (2 samples) and live 'Instructions' sheet."""
+    """Create Excel template with 'Entries' (dropdowns + 2 samples), 'Instructions', and hidden '_Lists'."""
     today_str = db.get_ist_today().strftime("%d-%m-%Y")
     default_cash = next(
         (a["name"] for a in accounts if a.get("account_type") == "Cash"),
@@ -181,6 +184,7 @@ def build_import_template_bytes(
     )
 
     inst_rows: list[dict[str, str]] = [
+        {"Section / भाग": "Dropdowns / ड्रॉपडाउन", "Details / जानकारी": "Click any cell in In/Out, Category, Person, or Wallet on the 'Entries' sheet to pick from the dropdown list."},
         {"Section / भाग": "Date Formats / तारीख", "Details / जानकारी": "dd-mm-yyyy (e.g. 16-12-2026), dd/mm/yyyy, yyyy-mm-dd, or Excel Date cell. Future dates are not allowed."},
         {"Section / भाग": "In / Out", "Details / जानकारी": "In, Out, आया, or गया (case-insensitive)."},
         {"Section / भाग": "Max Rows / अधिकतम एंट्री", "Details / जानकारी": f"Maximum {MAX_IMPORT_ROWS} rows per file (.xlsx or .csv)."},
@@ -207,7 +211,95 @@ def build_import_template_bytes(
         )
 
     instructions_df = pd.DataFrame(inst_rows)
-    return ui.build_excel_bytes({"Entries": entries_df, "Instructions": instructions_df})
+    base_bytes = ui.build_excel_bytes({"Entries": entries_df, "Instructions": instructions_df})
+
+    wb = openpyxl.load_workbook(io.BytesIO(base_bytes))
+    ws_entries = wb["Entries"]
+    ws_lists = wb.create_sheet("_Lists")
+    ws_lists.sheet_state = "hidden"
+
+    directions = ["In", "Out", "आया", "गया"]
+    cat_names = [c["name"] for c in categories if c.get("name")]
+    wallet_names = [a["name"] for a in accounts if a.get("name")]
+    people_names = [
+        p["name"]
+        for p in (people or [])
+        if p.get("name") and p.get("is_active", True)
+    ]
+
+    ws_lists.cell(row=1, column=1, value="Directions")
+    for idx, val in enumerate(directions, start=2):
+        ws_lists.cell(row=idx, column=1, value=val)
+
+    ws_lists.cell(row=1, column=2, value="Categories")
+    for idx, val in enumerate(cat_names, start=2):
+        ws_lists.cell(row=idx, column=2, value=val)
+
+    ws_lists.cell(row=1, column=3, value="Wallets")
+    for idx, val in enumerate(wallet_names, start=2):
+        ws_lists.cell(row=idx, column=3, value=val)
+
+    ws_lists.cell(row=1, column=4, value="People")
+    for idx, val in enumerate(people_names, start=2):
+        ws_lists.cell(row=idx, column=4, value=val)
+
+    max_row = MAX_IMPORT_ROWS + 1
+
+    dv_dir = DataValidation(
+        type="list",
+        formula1=f"='_Lists'!$A$2:$A${1 + len(directions)}",
+        allow_blank=False,
+        errorStyle="stop",
+        errorTitle="Invalid In/Out",
+        error="Please select In, Out, आया, or गया from the dropdown.",
+    )
+    ws_entries.add_data_validation(dv_dir)
+    dv_dir.add(f"B2:B{max_row}")
+
+    if cat_names:
+        dv_cat = DataValidation(
+            type="list",
+            formula1=f"='_Lists'!$B$2:$B${1 + len(cat_names)}",
+            allow_blank=False,
+            errorStyle="stop",
+            errorTitle="Invalid Category",
+            error="Please choose a Category from the dropdown list.",
+        )
+        ws_entries.add_data_validation(dv_cat)
+        dv_cat.add(f"D2:D{max_row}")
+
+    if people_names:
+        dv_person = DataValidation(
+            type="list",
+            formula1=f"='_Lists'!$D$2:$D${1 + len(people_names)}",
+            allow_blank=True,
+            errorStyle="information",
+            promptTitle="Person (Optional / Required for Advance/Udhaar)",
+            prompt="Pick an existing person or type a new name.",
+        )
+        ws_entries.add_data_validation(dv_person)
+        dv_person.add(f"E2:E{max_row}")
+
+    if wallet_names:
+        dv_wallet = DataValidation(
+            type="list",
+            formula1=f"='_Lists'!$C$2:$C${1 + len(wallet_names)}",
+            allow_blank=True,
+            errorStyle="stop",
+            errorTitle="Invalid Wallet",
+            error="Please choose a Wallet from the dropdown list.",
+        )
+        ws_entries.add_data_validation(dv_wallet)
+        dv_wallet.add(f"F2:F{max_row}")
+
+    col_widths = {"A": 14, "B": 12, "C": 14, "D": 34, "E": 24, "F": 20, "G": 34, "H": 26}
+    for col_letter, width in col_widths.items():
+        ws_entries.column_dimensions[col_letter].width = width
+
+    out = io.BytesIO()
+    wb.save(out)
+    out.seek(0)
+    return out.getvalue()
 
 
 def load_uploaded_dataframe(file_name: str, file_bytes: bytes) -> pd.DataFrame:

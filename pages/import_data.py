@@ -148,6 +148,7 @@ def main() -> None:
     template_bytes = importer.build_import_template_bytes(
         categories=active_categories,
         accounts=active_accounts,
+        people=[p for p in all_people if p.get("is_active", True)],
     )
     st.download_button(
         label="Download Import Template (.xlsx) / इम्पोर्ट टेम्पलेट डाउनलोड करें",
