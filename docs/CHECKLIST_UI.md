@@ -9,7 +9,7 @@
 - [x] **DONE** — XSS safety (`ui.esc` / `html.escape`) and `< 200`-row `render_styled_table` limit preserving interactive `st.dataframe` tables.
 
 ## Step 7b — Theme Chooser
-- [x] **DONE** — `ui.py` defines `DEFAULT_THEME = "Teal Blue"` and 10 complete named themes in `THEMES`: `Teal Blue`, `Saffron Maroon`, `Green Gold`, `Dark`, `Clean Slate`, `Royal Purple`, `Ocean Sunset`, `Mint Breeze`, `Copper Espresso`, `Midnight Neon`.
+- [x] **DONE** — `ui.py` defines `DEFAULT_THEME = "Teal Blue"` and 14 complete named themes in `THEMES`: `Teal Blue`, `Saffron Maroon`, `Green Gold`, `Dark`, `Clean Slate`, `Royal Purple`, `Ocean Sunset`, `Mint Breeze`, `Copper Espresso`, `Midnight Neon`, `Official Navy`, `Corporate Charcoal`, `Audit Graphite`, `Banking Sapphire`.
 - [x] **DONE** — Collapsed `Theme / थीम` selectbox in sidebar above Logout (`app.py`), stored in `st.session_state["ui_theme"]` only (no DB table/change).
 - [x] **DONE** — Money meanings (`In` green, `Out` red, `Pending` orange/amber, `Difference = 0` green) consistent across every theme; Dark theme widget CSS overrides added.
 - [x] **DONE** — Pytest tests added & passing for theme schema completeness, `DEFAULT_THEME`, chooser behavior, all 11 pages × 5 themes rendering, and XSS escaping under all 5 themes.

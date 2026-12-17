@@ -1925,6 +1925,10 @@ def test_theme_definitions_and_chooser() -> None:
         "Mint Breeze",
         "Copper Espresso",
         "Midnight Neon",
+        "Official Navy",
+        "Corporate Charcoal",
+        "Audit Graphite",
+        "Banking Sapphire",
     ]
     assert list(ui.THEMES.keys()) == expected_names
 
