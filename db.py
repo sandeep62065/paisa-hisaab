@@ -35,7 +35,11 @@ CAT_UDHAAR_WAPAS = "Udhaar Wapas Mila / उधार वापस मिला"
 CAT_UDHAAR_LIYA = "Udhaar Liya / उधार लिया"
 CAT_UDHAAR_CHUKAYA = "Udhaar Chukaya / उधार चुकाया"
 CAT_COUNTER_NIKASI = "Counter Nikasi / काउंटर निकासी"
+CAT_NIKASI_WAPAS = "Nikasi Wapas / निकासी वापस"
 CAT_PURANA_HISAAB = "Purana Hisaab / पुराना हिसाब"
+
+NIKASI_SETTLE_TYPES: tuple[str, ...] = ("Returned", "Adjusted")
+NIKASI_STATUSES: tuple[str, ...] = ("Pending", "Partly settled", "Settled")
 
 KHATA_LENA_ADD_CATS: frozenset[str] = frozenset({CAT_ADVANCE_DIYA, CAT_UDHAAR_DIYA})
 KHATA_LENA_SUB_CATS: frozenset[str] = frozenset({CAT_ADVANCE_WAPAS, CAT_UDHAAR_WAPAS})
@@ -61,6 +65,7 @@ PROTECTED_REPORT_CATEGORIES: frozenset[str] = frozenset(
     {
         *PERSON_REQUIRED_CATEGORIES,
         CAT_PURANA_HISAAB,
+        CAT_NIKASI_WAPAS,
     }
 )
 
@@ -494,6 +499,10 @@ def update_transaction(
     remarks: str | None = None,
 ) -> dict[str, Any]:
     """Update an existing transaction (requiring a wallet and syncing payment_mode)."""
+    lock_reason = get_transaction_nikasi_lock_reason(txn_id)
+    if lock_reason:
+        raise ValueError(lock_reason)
+
     iso_date, dec_amount, clean_acc_id, synced_mode = _validate_txn_fields(
         txn_date=txn_date,
         direction=direction,
@@ -527,7 +536,10 @@ def update_transaction(
 
 
 def delete_transaction(txn_id: str) -> None:
-    """Permanently delete a transaction by id."""
+    """Permanently delete a transaction by id (blocked if linked to Nikasi settlement)."""
+    lock_reason = get_transaction_nikasi_lock_reason(txn_id)
+    if lock_reason:
+        raise ValueError(lock_reason)
     get_supabase().table("ph_transactions").delete().eq("id", txn_id).execute()
 
 
@@ -676,6 +688,12 @@ def fetch_all_tables_for_backup() -> dict[str, list[dict[str, Any]]]:
     tables["ph_import_batches"] = _fetch_all_paginated(
         lambda: client.table("ph_import_batches")
         .select("*")
+        .order("created_at", desc=True)
+    )
+    tables["ph_nikasi_settlements"] = _fetch_all_paginated(
+        lambda: client.table("ph_nikasi_settlements")
+        .select("*")
+        .order("settle_date", desc=True)
         .order("created_at", desc=True)
     )
     return tables
@@ -1651,6 +1669,23 @@ def undo_import_batch(batch_id: str) -> dict[str, Any]:
             "कुछ एंट्री बाद में हटाई या बदली जा चुकी हैं, इसलिए Undo नहीं हो सकता।"
         )
 
+    batch_txn_ids = {r["id"] for r in batch_rows if r.get("id")}
+    if batch_txn_ids:
+        all_settlements = fetch_nikasi_settlements()
+        has_settled = any(
+            s.get("nikasi_txn_id") in batch_txn_ids
+            or s.get("return_txn_id") in batch_txn_ids
+            for s in all_settlements
+        )
+        if has_settled:
+            raise ValueError(
+                "Cannot undo this import because a Counter Nikasi entry in this batch "
+                "already has settlement(s) or is linked to a Nikasi return. Please undo "
+                "the settlement on the Counter Nikasi page first. / "
+                "इस इम्पोर्ट की काउंटर निकासी एंट्री का सेटलमेंट हो चुका है — "
+                "पहले Counter Nikasi पेज से सेटलमेंट Undo करें।"
+            )
+
     client = get_supabase()
     client.table("ph_transactions").delete().eq("import_batch_id", batch_id).execute()
     resp = (
@@ -1667,3 +1702,224 @@ def undo_import_batch(batch_id: str) -> dict[str, Any]:
     if not resp.data:
         raise RuntimeError("Could not mark import batch as Undone.")
     return resp.data[0]
+
+
+# ---------------------------------------------------------------------------
+# Counter Nikasi Settlements & Status (ph_nikasi_settlements) - Step 5
+# ---------------------------------------------------------------------------
+
+def get_transaction_nikasi_lock_reason(txn_id: str) -> str | None:
+    """Return a clear reason if a transaction is locked by Counter Nikasi settlements."""
+    if not txn_id:
+        return None
+    client = get_supabase()
+    settled_resp = (
+        client.table("ph_nikasi_settlements")
+        .select("id")
+        .eq("nikasi_txn_id", txn_id)
+        .limit(1)
+        .execute()
+    )
+    if settled_resp.data:
+        return (
+            "This Counter Nikasi entry has settlement(s) and cannot be edited or deleted here. "
+            "Please undo its settlements on the Counter Nikasi page first. / "
+            "इस काउंटर निकासी का सेटलमेंट हो चुका है — पहले Counter Nikasi पेज पर सेटलमेंट Undo करें।"
+        )
+
+    return_resp = (
+        client.table("ph_nikasi_settlements")
+        .select("id")
+        .eq("return_txn_id", txn_id)
+        .limit(1)
+        .execute()
+    )
+    if return_resp.data:
+        return (
+            "This transaction is linked to a Counter Nikasi return settlement and cannot be "
+            "edited or deleted here. Please undo it on the Counter Nikasi page. / "
+            "यह एंट्री Counter Nikasi वापसी से जुड़ी है — इसे Counter Nikasi पेज से ही Undo करें।"
+        )
+    return None
+
+
+def fetch_nikasi_settlements(
+    nikasi_txn_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch Counter Nikasi settlements (paginated), newest first, with wallet names."""
+    client = get_supabase()
+
+    def _build():
+        q = (
+            client.table("ph_nikasi_settlements")
+            .select("*")
+            .order("settle_date", desc=True)
+            .order("created_at", desc=True)
+        )
+        if nikasi_txn_id:
+            q = q.eq("nikasi_txn_id", nikasi_txn_id)
+        return q
+
+    rows = _fetch_all_paginated(_build)
+    if not rows:
+        return []
+    accounts = {a["id"]: a["name"] for a in fetch_accounts(active_only=False)}
+    for row in rows:
+        wid = row.get("wallet_id")
+        row["wallet_name"] = accounts.get(wid, "") if wid else "-"
+    return rows
+
+
+def compute_nikasi_entry_status(
+    nikasi_txn: dict[str, Any],
+    settlements: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Compute Returned, Adjusted, Settled, Pending amounts and Status for one Counter Nikasi entry."""
+    taken = Decimal(str(nikasi_txn.get("amount") or 0)).quantize(Decimal("0.01"))
+    nikasi_id = nikasi_txn.get("id")
+
+    returned = Decimal("0.00")
+    adjusted = Decimal("0.00")
+    entry_settlements: list[dict[str, Any]] = []
+
+    for s in settlements:
+        if s.get("nikasi_txn_id") != nikasi_id:
+            continue
+        entry_settlements.append(s)
+        amt = Decimal(str(s.get("amount") or 0)).quantize(Decimal("0.01"))
+        if s.get("settle_type") == "Returned":
+            returned += amt
+        elif s.get("settle_type") == "Adjusted":
+            adjusted += amt
+
+    settled = returned + adjusted
+    pending = taken - settled
+    if pending < Decimal("0.00"):
+        pending = Decimal("0.00")
+
+    if pending == Decimal("0.00"):
+        status = "Settled"
+    elif settled == Decimal("0.00"):
+        status = "Pending"
+    else:
+        status = "Partly settled"
+
+    return {
+        "taken_amount": taken,
+        "returned_amount": returned,
+        "adjusted_amount": adjusted,
+        "settled_amount": settled,
+        "pending_amount": pending,
+        "status": status,
+        "settlements": entry_settlements,
+    }
+
+
+def _validate_nikasi_settlement_inputs(
+    nikasi_txn: dict[str, Any],
+    settle_date: date,
+    settle_type: str,
+    amount: Any,
+    wallet_id: str | None,
+    existing_settlements: list[dict[str, Any]],
+    today_ist: date | None = None,
+) -> tuple[Decimal, str | None]:
+    """Validate settlement inputs (type, amount, date bounds, pending limit, wallet)."""
+    if settle_type not in NIKASI_SETTLE_TYPES:
+        raise ValueError("Settlement type must be Returned or Adjusted.")
+    if not isinstance(settle_date, date):
+        raise ValueError("Valid settlement date is required / सही तारीख चुनें।")
+
+    entry_date = _parse_optional_date(nikasi_txn.get("txn_date"))
+    if entry_date is not None and settle_date < entry_date:
+        raise ValueError(
+            f"Settlement date ({settle_date.strftime('%d-%m-%Y')}) cannot be before the "
+            f"Counter Nikasi entry date ({entry_date.strftime('%d-%m-%Y')}). / "
+            "सेटलमेंट की तारीख निकासी की तारीख से पहले नहीं हो सकती।"
+        )
+
+    ist_today = today_ist or get_ist_today()
+    if settle_date > ist_today:
+        raise ValueError(
+            f"Settlement date ({settle_date.strftime('%d-%m-%Y')}) cannot be in the future. / "
+            "सेटलमेंट की तारीख भविष्य की नहीं हो सकती।"
+        )
+
+    dec_amt = _to_decimal_amount(amount)
+    status_info = compute_nikasi_entry_status(nikasi_txn, existing_settlements)
+    pending = status_info["pending_amount"]
+    if dec_amt > pending:
+        raise ValueError(
+            f"Settlement amount cannot exceed pending amount ({pending:.2f}). / "
+            "सेटलमेंट रकम बाकी रकम से ज़्यादा नहीं हो सकती।"
+        )
+
+    clean_wallet: str | None = None
+    if settle_type == "Returned":
+        if not (wallet_id or "").strip():
+            raise ValueError(
+                "Wallet is required for Returned settlements / वापस आए पैसे के लिए वॉलेट चुनें।"
+            )
+        clean_wallet = wallet_id.strip()
+
+    return dec_amt, clean_wallet
+
+
+def settle_nikasi_entry(
+    nikasi_txn: dict[str, Any],
+    settle_date: date,
+    settle_type: str,
+    amount: Any,
+    wallet_id: str | None = None,
+    remarks: str | None = None,
+    existing_settlements: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Atomically settle a Counter Nikasi entry via Postgres RPC ph_settle_nikasi."""
+    settlements = (
+        existing_settlements
+        if existing_settlements is not None
+        else fetch_nikasi_settlements(nikasi_txn_id=nikasi_txn["id"])
+    )
+    dec_amt, clean_wallet = _validate_nikasi_settlement_inputs(
+        nikasi_txn=nikasi_txn,
+        settle_date=settle_date,
+        settle_type=settle_type,
+        amount=amount,
+        wallet_id=wallet_id,
+        existing_settlements=settlements,
+    )
+
+    resp = (
+        get_supabase()
+        .rpc(
+            "ph_settle_nikasi",
+            {
+                "p_nikasi_txn_id": nikasi_txn["id"],
+                "p_settle_date": settle_date.isoformat(),
+                "p_settle_type": settle_type,
+                "p_amount": float(dec_amt),
+                "p_wallet_id": clean_wallet,
+                "p_remarks": (remarks or "").strip() or None,
+            },
+        )
+        .execute()
+    )
+    data = resp.data
+    if isinstance(data, list):
+        if not data:
+            raise RuntimeError("Could not save Counter Nikasi settlement.")
+        return data[0]
+    if not data:
+        raise RuntimeError("Could not save Counter Nikasi settlement.")
+    return data
+
+
+def undo_nikasi_settlement(settlement_id: str) -> str:
+    """Atomically undo a Counter Nikasi settlement via Postgres RPC ph_undo_nikasi_settlement."""
+    if not (settlement_id or "").strip():
+        raise ValueError("Settlement id is required.")
+    get_supabase().rpc(
+        "ph_undo_nikasi_settlement",
+        {"p_settlement_id": settlement_id.strip()},
+    ).execute()
+    return settlement_id.strip()

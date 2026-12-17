@@ -88,3 +88,17 @@
   - Import History + `"Undo this import"` (with confirmation), blocked if any row was edited, deleted, or locked later.
 - Backup (Excel + JSON): include `ph_import_batches`.
 - Add pytest tests for date/direction parsing, name matching, validation rules, duplicates, all-or-nothing rollback, wallet opening-date warning, and undo rules; run full suite; commit `"Step 4 import"` and tag `step4-import` locally (do not push without permission); provide Verification Report + 8-row manual test plan.
+- Template enhancements: add live clickable Excel cell dropdowns (`_Lists` sheet) for `Date` (last 90 days), `In/Out`, `Category`, `Person`, and `Wallet`, plus `"Fill blank dates from above row"` on upload.
+
+---
+
+## Step 5 Nikasi Status
+- Re-read `docs/PROMPT_LOG.md` and all `docs/CHECKLIST_*.md`, re-run tests, verify clean git, tag `before-nikasi-status`; show plan, file list, and `step5.sql` and wait for OK.
+- Database (`step5.sql`, additive only, safe to run twice, RLS enabled, no existing data modified/deleted):
+  - Add protected category `Nikasi Wapas / निकासी वापस` (`In`).
+  - Create `ph_nikasi_settlements` (`id`, `nikasi_txn_id`, `settle_date`, `settle_type` `'Returned'`/`'Adjusted'`, `amount > 0`, `wallet_id`, `return_txn_id`, `remarks`, `created_at`).
+  - Atomic Postgres RPC functions (`ph_settle_nikasi`, `ph_undo_nikasi_settlement`) with `FOR UPDATE` row locking, `service_role`-only execution, over-settlement block, date bounds (`>= nikasi.txn_date` and `<= IST today`), and undo order (delete settlement row first, then linked `In` transaction).
+- Update **Counter Nikasi / काउंटर निकासी**: per-entry Status/Settled/Pending, date/person/wallet/status filters, grand & per-person totals (taken, returned, adjusted, pending), Settle form (defaulting to pending amount), Undo settlement (with confirmation), Excel/CSV export with status columns.
+- Data protection: block editing/deleting settled Counter Nikasi entries or linked `Nikasi Wapas` transactions on Transactions page; block Step 4 Import Undo if any batch row has a Nikasi settlement or is a linked return transaction.
+- Backup (Excel + JSON): include `ph_nikasi_settlements`; Khata unaffected.
+- Add pytest tests for status math, date rules, atomic RPC / double-click over-settlement, Returned vs Adjusted wallet/daily impact, undo order, import undo block, and edit/delete blocks; run full suite; commit `"Step 5 nikasi status"` and tag `step5-nikasi-status` locally; show full final `step5.sql`, <=30-line plain-text Verification Report, and manual test plan.

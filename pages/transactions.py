@@ -64,6 +64,9 @@ def _render_edit_delete_section(
         key="tx_selected_entry_id",
     )
     entry = row_map[selected_id]
+    nikasi_lock_reason = db.get_transaction_nikasi_lock_reason(selected_id)
+    if nikasi_lock_reason:
+        st.warning(nikasi_lock_reason)
 
     tab_edit, tab_delete = st.tabs(
         ["Edit Entry / बदलें", "Delete Entry / हटाएँ"]
@@ -194,6 +197,7 @@ def _render_edit_delete_section(
         if st.button(
             "Update Entry / एंट्री अपडेट करें",
             type="primary",
+            disabled=bool(nikasi_lock_reason),
             width="stretch",
             key=f"edit_{selected_id}_save",
         ):
@@ -238,7 +242,7 @@ def _render_edit_delete_section(
         if st.button(
             "Delete Permanently / हमेशा के लिए हटाएँ",
             type="primary",
-            disabled=not confirm_del,
+            disabled=(not confirm_del or bool(nikasi_lock_reason)),
             width="stretch",
             key=f"del_btn_{selected_id}",
         ):

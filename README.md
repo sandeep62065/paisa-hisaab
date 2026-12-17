@@ -13,6 +13,7 @@ A simple, fast, mobile- and laptop-friendly **personal & business money In/Out r
 - `step2.sql` — Safe incremental Step 2 SQL migration.
 - `step3.sql` — Safe incremental Step 3 SQL migration (Wallets, `account_id` backfill, Transfers).
 - `step4.sql` — Safe incremental Step 4 SQL migration (Excel/CSV import batches & undo support).
+- `step5.sql` — Safe incremental Step 5 SQL migration (Counter Nikasi settlements & atomic RPCs).
 - `importer.py` — Excel/CSV import parsing, validation, duplicate detection, and batch undo logic.
 - `pages/quick_entry.py` — **Quick Entry / तेज़ एंट्री** (main fast notebook-entry screen).
 - `pages/transactions.py` — **Transactions / सभी एंट्री** (filters, totals, edit/delete, Excel & CSV export).

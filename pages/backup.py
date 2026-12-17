@@ -78,6 +78,17 @@ _TABLE_COLUMNS: dict[str, list[str]] = {
         "status",
         "undone_at",
     ],
+    "ph_nikasi_settlements": [
+        "id",
+        "nikasi_txn_id",
+        "settle_date",
+        "settle_type",
+        "amount",
+        "wallet_id",
+        "return_txn_id",
+        "remarks",
+        "created_at",
+    ],
 }
 
 
@@ -118,11 +129,12 @@ def main() -> None:
     c2.metric("Categories", counts["ph_categories"])
     c3.metric("People", counts["ph_people"])
 
-    c4, c5, c6, c7 = st.columns(4)
+    c4, c5, c6, c7, c8 = st.columns(5)
     c4.metric("Opening Balances", counts["ph_opening_balances"])
-    c5.metric("Wallets (ph_accounts)", counts["ph_accounts"])
-    c6.metric("Transfers (ph_transfers)", counts["ph_transfers"])
+    c5.metric("Wallets", counts["ph_accounts"])
+    c6.metric("Transfers", counts["ph_transfers"])
     c7.metric("Import Batches", counts["ph_import_batches"])
+    c8.metric("Nikasi Settlements", counts["ph_nikasi_settlements"])
 
     excel_bytes = ui.build_excel_bytes(sheets)
     today_str = db.get_ist_today().isoformat()
@@ -161,7 +173,7 @@ def main() -> None:
             width="stretch",
         )
     st.caption(
-        f"Excel: `{excel_filename}` (7 sheets) | JSON: `{json_filename}` (all 7 tables)"
+        f"Excel: `{excel_filename}` (8 sheets) | JSON: `{json_filename}` (all 8 tables)"
     )
 
 

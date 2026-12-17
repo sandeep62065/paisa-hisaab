@@ -102,6 +102,7 @@ def test_excel_builder_and_null_columns() -> None:
             "ph_accounts": df_empty,
             "ph_transfers": df_empty,
             "ph_import_batches": df_empty,
+            "ph_nikasi_settlements": df_empty,
         }
     )
     wb = openpyxl.load_workbook(io.BytesIO(raw))
@@ -113,6 +114,7 @@ def test_excel_builder_and_null_columns() -> None:
         "ph_accounts",
         "ph_transfers",
         "ph_import_batches",
+        "ph_nikasi_settlements",
     ]
     assert wb["ph_transactions"]["B2"].value == 125000.0
 
@@ -615,6 +617,7 @@ def test_transactions_csv_and_excel_export() -> None:
         patch("db.fetch_people", return_value=fake_people),
         patch("db.fetch_accounts", return_value=_sample_accounts()),
         patch("db.fetch_transactions", return_value=fake_txns),
+        patch("db.get_transaction_nikasi_lock_reason", return_value=None),
     ):
         at.run()
         assert not at.exception
@@ -669,6 +672,7 @@ def test_backup_excel_and_json_export() -> None:
             }
         ],
         "ph_import_batches": [],
+        "ph_nikasi_settlements": [],
     }
     at = AppTest.from_file(str(PROJECT_DIR / "pages/backup.py"), default_timeout=10)
     at.session_state["auth_logged_in"] = True
@@ -680,7 +684,7 @@ def test_backup_excel_and_json_export() -> None:
         labels = [b.label for b in download_btns]
         assert any("Excel" in lbl for lbl in labels)
         assert any("JSON" in lbl for lbl in labels)
-        assert len(at.metric) == 7
+        assert len(at.metric) == 8
 
         serialized = json.dumps(
             {
@@ -699,6 +703,7 @@ def test_backup_excel_and_json_export() -> None:
             "ph_accounts",
             "ph_transfers",
             "ph_import_batches",
+            "ph_nikasi_settlements",
         }
 
 
@@ -765,6 +770,7 @@ def test_all_pages_render() -> None:
                 patch("db.fetch_people", return_value=fake_people),
                 patch("db.fetch_accounts", return_value=fake_accounts),
                 patch("db.fetch_transactions", return_value=fake_txns),
+                patch("db.get_transaction_nikasi_lock_reason", return_value=None),
             ],
         ),
         (
@@ -783,6 +789,7 @@ def test_all_pages_render() -> None:
                 patch("db.fetch_people", return_value=fake_people),
                 patch("db.fetch_accounts", return_value=fake_accounts),
                 patch("db.fetch_counter_nikasi_entries", return_value=fake_txns),
+                patch("db.fetch_nikasi_settlements", return_value=[]),
             ],
         ),
         (
@@ -831,6 +838,7 @@ def test_all_pages_render() -> None:
                         "ph_accounts": fake_accounts,
                         "ph_transfers": fake_transfers,
                         "ph_import_batches": [],
+                        "ph_nikasi_settlements": [],
                     },
                 )
             ],
@@ -854,6 +862,9 @@ def test_all_pages_render() -> None:
                     at.run()
             elif len(patches) == 5:
                 with patches[1], patches[2], patches[3], patches[4]:
+                    at.run()
+            elif len(patches) == 6:
+                with patches[1], patches[2], patches[3], patches[4], patches[5]:
                     at.run()
         assert not at.exception, f"Exception on {page_file}: {at.exception}"
 
@@ -1082,7 +1093,332 @@ def test_import_undo_rules() -> None:
     with (
         patch("db.fetch_import_batches", return_value=[batch_ok]),
         patch("db.fetch_batch_transactions", return_value=untouched_rows),
+        patch("db.fetch_nikasi_settlements", return_value=[]),
         patch("db.get_supabase", return_value=_FakeClient()),
     ):
         res = db.undo_import_batch("b1")
         assert res["status"] == "Undone"
+
+    # Batch containing a Nikasi entry with a settlement blocks undo
+    with (
+        patch("db.fetch_import_batches", return_value=[batch_ok]),
+        patch("db.fetch_batch_transactions", return_value=untouched_rows),
+        patch(
+            "db.fetch_nikasi_settlements",
+            return_value=[{"id": "s1", "nikasi_txn_id": "t1", "return_txn_id": None}],
+        ),
+    ):
+        with pytest.raises(ValueError, match="settlement"):
+            db.undo_import_batch("b1")
+
+    # Batch containing a linked return transaction blocks undo too
+    with (
+        patch("db.fetch_import_batches", return_value=[batch_ok]),
+        patch("db.fetch_batch_transactions", return_value=untouched_rows),
+        patch(
+            "db.fetch_nikasi_settlements",
+            return_value=[{"id": "s2", "nikasi_txn_id": "other_tx", "return_txn_id": "t2"}],
+        ),
+    ):
+        with pytest.raises(ValueError, match="Nikasi return"):
+            db.undo_import_batch("b1")
+
+
+def test_nikasi_status_date_rules_and_protections() -> None:
+    nikasi = {
+        "id": "tx_nik_1",
+        "txn_date": "2026-12-10",
+        "direction": "Out",
+        "amount": 5000.0,
+        "person_id": "p1",
+        "account_id": "a_cash",
+        "category_name": db.CAT_COUNTER_NIKASI,
+    }
+
+    # Pending (0 settled)
+    st0 = db.compute_nikasi_entry_status(nikasi, [])
+    assert st0["pending_amount"] == Decimal("5000.00")
+    assert st0["status"] == "Pending"
+
+    # Partly settled: Returned 2000 + Adjusted 1000 -> Pending 2000
+    s_list = [
+        {"id": "s1", "nikasi_txn_id": "tx_nik_1", "settle_type": "Returned", "amount": 2000.0},
+        {"id": "s2", "nikasi_txn_id": "tx_nik_1", "settle_type": "Adjusted", "amount": 1000.0},
+    ]
+    st1 = db.compute_nikasi_entry_status(nikasi, s_list)
+    assert st1["returned_amount"] == Decimal("2000.00")
+    assert st1["adjusted_amount"] == Decimal("1000.00")
+    assert st1["settled_amount"] == Decimal("3000.00")
+    assert st1["pending_amount"] == Decimal("2000.00")
+    assert st1["status"] == "Partly settled"
+
+    # Settled: remaining 2000 returned -> Pending 0
+    s_list.append(
+        {"id": "s3", "nikasi_txn_id": "tx_nik_1", "settle_type": "Returned", "amount": 2000.0}
+    )
+    st2 = db.compute_nikasi_entry_status(nikasi, s_list)
+    assert st2["pending_amount"] == Decimal("0.00")
+    assert st2["status"] == "Settled"
+
+    # Over-settlement blocked
+    today = date(2026, 12, 17)
+    with pytest.raises(ValueError, match="exceed pending"):
+        db._validate_nikasi_settlement_inputs(
+            nikasi, date(2026, 12, 15), "Returned", 2500, "a_cash", s_list[:2], today_ist=today
+        )
+
+    # Date before Nikasi entry date blocked
+    with pytest.raises(ValueError, match="before"):
+        db._validate_nikasi_settlement_inputs(
+            nikasi, date(2026, 12, 9), "Adjusted", 500, None, [], today_ist=today
+        )
+
+    # Future date blocked
+    with pytest.raises(ValueError, match="future"):
+        db._validate_nikasi_settlement_inputs(
+            nikasi, date(2026, 12, 18), "Adjusted", 500, None, [], today_ist=today
+        )
+
+    # Returned requires wallet
+    with pytest.raises(ValueError, match="Wallet is required"):
+        db._validate_nikasi_settlement_inputs(
+            nikasi, date(2026, 12, 15), "Returned", 500, None, [], today_ist=today
+        )
+
+    # Nikasi Wapas is protected against rename/deactivate and ignored by Khata
+    assert db.is_protected_category(db.CAT_NIKASI_WAPAS)
+    prot_cats = [{"id": "c_nw", "name": db.CAT_NIKASI_WAPAS, "direction_type": "In", "is_active": True}]
+    with patch("db.fetch_categories", return_value=prot_cats):
+        with pytest.raises(ValueError):
+            db.update_category("c_nw", "Custom Name", "In", True)
+        with pytest.raises(ValueError):
+            db.set_category_active("c_nw", False)
+
+    khata = db.compute_khata_summary(
+        [{"id": "p1", "name": "Ramesh", "person_type": "Staff", "is_active": True}],
+        [],
+        [
+            {"id": "t_nw", "txn_date": "2026-12-12", "direction": "In", "amount": 2000, "category_name": db.CAT_NIKASI_WAPAS, "person_id": "p1"}
+        ],
+    )
+    assert khata[0]["lena_hai"] == Decimal("0.00")
+    assert khata[0]["dena_hai"] == Decimal("0.00")
+
+
+def test_nikasi_atomic_rpc_wallet_impact_and_double_click() -> None:
+    accounts = _sample_accounts()
+    cash_acc = {**accounts[0], "opening_balance": 10000.0, "opening_date": "2026-12-01"}
+    state = {
+        "txns": [
+            {
+                "id": "tx_nik",
+                "txn_date": "2026-12-10",
+                "direction": "Out",
+                "amount": 5000.0,
+                "category_id": "c_cn",
+                "category_name": db.CAT_COUNTER_NIKASI,
+                "person_id": "p1",
+                "account_id": "a_cash",
+                "created_at": "2026-12-10T10:00:00Z",
+            }
+        ],
+        "settlements": [],
+        "ops": [],
+        "fail_next_rpc": False,
+    }
+
+    class _MockRpcCall:
+        def __init__(self, fn_name: str, params: dict):
+            self.fn_name = fn_name
+            self.params = params
+
+        def execute(self):
+            class _Resp:
+                def __init__(self, data):
+                    self.data = data
+
+            if self.fn_name == "ph_settle_nikasi":
+                # Simulate atomic rollback on DB failure: neither txn nor settlement saved
+                if state["fail_next_rpc"]:
+                    raise RuntimeError("Simulated DB error inside ph_settle_nikasi")
+
+                nik = next(t for t in state["txns"] if t["id"] == self.params["p_nikasi_txn_id"])
+                settled_so_far = sum(
+                    Decimal(str(s["amount"]))
+                    for s in state["settlements"]
+                    if s["nikasi_txn_id"] == nik["id"]
+                )
+                amt = Decimal(str(self.params["p_amount"])).quantize(Decimal("0.01"))
+                if amt > Decimal(str(nik["amount"])) - settled_so_far:
+                    raise RuntimeError("Settlement amount exceeds pending amount (DB lock check)")
+
+                ret_id = None
+                if self.params["p_settle_type"] == "Returned":
+                    ret_id = f"tx_ret_{len(state['txns'])}"
+                    state["txns"].append(
+                        {
+                            "id": ret_id,
+                            "txn_date": self.params["p_settle_date"],
+                            "direction": "In",
+                            "amount": float(amt),
+                            "category_id": "c_nw",
+                            "category_name": db.CAT_NIKASI_WAPAS,
+                            "person_id": nik["person_id"],
+                            "account_id": self.params["p_wallet_id"],
+                            "created_at": "2026-12-12T10:00:00Z",
+                        }
+                    )
+                s_row = {
+                    "id": f"s_{len(state['settlements']) + 1}",
+                    "nikasi_txn_id": nik["id"],
+                    "settle_date": self.params["p_settle_date"],
+                    "settle_type": self.params["p_settle_type"],
+                    "amount": float(amt),
+                    "wallet_id": self.params["p_wallet_id"],
+                    "return_txn_id": ret_id,
+                    "remarks": self.params["p_remarks"],
+                }
+                state["settlements"].append(s_row)
+                return _Resp(s_row)
+
+            if self.fn_name == "ph_undo_nikasi_settlement":
+                sid = self.params["p_settlement_id"]
+                s_row = next(s for s in state["settlements"] if s["id"] == sid)
+                state["settlements"] = [s for s in state["settlements"] if s["id"] != sid]
+                state["ops"].append(("delete_settlement", sid))
+                if s_row["return_txn_id"]:
+                    state["txns"] = [t for t in state["txns"] if t["id"] != s_row["return_txn_id"]]
+                    state["ops"].append(("delete_return_txn", s_row["return_txn_id"]))
+                return _Resp(sid)
+
+            raise AssertionError(f"Unexpected RPC {self.fn_name}")
+
+    class _MockClient:
+        def rpc(self, fn_name: str, params: dict):
+            return _MockRpcCall(fn_name, params)
+
+    nik_txn = state["txns"][0]
+    today_fixed = date(2026, 12, 17)
+
+    with (
+        patch("db.get_supabase", return_value=_MockClient()),
+        patch("db.get_ist_today", return_value=today_fixed),
+    ):
+        # 1. All-or-nothing check: RPC failure leaves 0 settlements and no orphan In txn
+        state["fail_next_rpc"] = True
+        with pytest.raises(RuntimeError):
+            db.settle_nikasi_entry(
+                nik_txn, date(2026, 12, 12), "Returned", 2000, wallet_id="a_cash", existing_settlements=[]
+            )
+        assert len(state["txns"]) == 1
+        assert len(state["settlements"]) == 0
+        state["fail_next_rpc"] = False
+
+        # 2. Returned 2,000 to Cash -> creates linked In txn, Cash wallet increases by +2,000
+        s1 = db.settle_nikasi_entry(
+            nik_txn, date(2026, 12, 12), "Returned", 2000, wallet_id="a_cash", existing_settlements=[]
+        )
+        assert s1["return_txn_id"] is not None
+        assert len(state["txns"]) == 2
+        cash_bal = db.compute_wallet_balance(cash_acc, state["txns"], [], as_of_date=date(2026, 12, 17))
+        # Cash = 10000 - 5000 (Nikasi Out) + 2000 (Returned In) = 7000
+        assert cash_bal["balance"] == Decimal("7000.00")
+
+        # 3. Adjusted 1,000 -> NO transaction created, Cash wallet unchanged (still 7,000)
+        s2 = db.settle_nikasi_entry(
+            nik_txn, date(2026, 12, 13), "Adjusted", 1000, existing_settlements=state["settlements"]
+        )
+        assert s2["return_txn_id"] is None
+        assert len(state["txns"]) == 2
+        cash_bal_after_adj = db.compute_wallet_balance(
+            cash_acc, state["txns"], [], as_of_date=date(2026, 12, 17)
+        )
+        assert cash_bal_after_adj["balance"] == Decimal("7000.00")
+
+        status_now = db.compute_nikasi_entry_status(nik_txn, state["settlements"])
+        assert status_now["pending_amount"] == Decimal("2000.00")
+        assert status_now["status"] == "Partly settled"
+
+        # 4. Double-click guard: stale existing_settlements=[] tries 3,000 again -> RPC row lock rejects!
+        with pytest.raises(RuntimeError, match="exceeds pending"):
+            db.settle_nikasi_entry(
+                nik_txn, date(2026, 12, 14), "Adjusted", 3000, existing_settlements=[]
+            )
+
+        # 5. Undo Returned deletes settlement first, then linked In txn (Cash drops back to 5,000)
+        db.undo_nikasi_settlement(s1["id"])
+        assert state["ops"][:2] == [
+            ("delete_settlement", s1["id"]),
+            ("delete_return_txn", s1["return_txn_id"]),
+        ]
+        assert len(state["txns"]) == 1
+        cash_after_undo = db.compute_wallet_balance(
+            cash_acc, state["txns"], [], as_of_date=date(2026, 12, 17)
+        )
+        assert cash_after_undo["balance"] == Decimal("5000.00")
+
+        # 6. Undo Adjusted removes only settlement
+        db.undo_nikasi_settlement(s2["id"])
+        assert len(state["settlements"]) == 0
+        assert len(state["txns"]) == 1
+
+
+def test_nikasi_edit_delete_blocks_and_ui() -> None:
+    # update_transaction & delete_transaction block locked Nikasi or linked return txn
+    with patch(
+        "db.get_transaction_nikasi_lock_reason",
+        return_value="This Counter Nikasi entry has settlement(s)",
+    ):
+        with pytest.raises(ValueError, match="settlement"):
+            db.update_transaction("tx_nik", date(2026, 12, 16), "Out", 500, "c_cn", person_id="p1", account_id="a_cash")
+        with pytest.raises(ValueError, match="settlement"):
+            db.delete_transaction("tx_nik")
+
+    with patch(
+        "db.get_transaction_nikasi_lock_reason",
+        return_value="linked to a Counter Nikasi return settlement",
+    ):
+        with pytest.raises(ValueError, match="Counter Nikasi"):
+            db.delete_transaction("tx_ret")
+
+    # Transactions page disables Edit/Delete and shows warning when locked
+    fake_cats = [{"id": "c_cn", "name": db.CAT_COUNTER_NIKASI, "direction_type": "Out", "is_active": True}]
+    fake_people = [{"id": "p1", "name": "Ramesh", "person_type": "Staff", "is_active": True}]
+    fake_txns = [
+        {
+            "id": "tx_nik",
+            "txn_date": "2026-12-16",
+            "direction": "Out",
+            "amount": 5000.0,
+            "category_id": "c_cn",
+            "category_name": db.CAT_COUNTER_NIKASI,
+            "person_id": "p1",
+            "person_name": "Ramesh",
+            "account_id": "a_cash",
+            "account_name": "Cash / नकद",
+            "payment_mode": "Cash",
+            "purpose": "Counter cash",
+            "remarks": "",
+            "created_at": "2026-12-16T00:00:00Z",
+        }
+    ]
+    at_tx = AppTest.from_file(str(PROJECT_DIR / "pages/transactions.py"), default_timeout=10)
+    at_tx.session_state["auth_logged_in"] = True
+    with (
+        patch("db.fetch_entries_missing_person", return_value=[]),
+        patch("db.fetch_categories", return_value=fake_cats),
+        patch("db.fetch_people", return_value=fake_people),
+        patch("db.fetch_accounts", return_value=_sample_accounts()),
+        patch("db.fetch_transactions", return_value=fake_txns),
+        patch(
+            "db.get_transaction_nikasi_lock_reason",
+            return_value="This Counter Nikasi entry has settlement(s) and cannot be edited or deleted here.",
+        ),
+    ):
+        at_tx.run()
+        assert not at_tx.exception
+        assert any("settlement(s)" in w.value for w in at_tx.warning)
+        save_btn = [b for b in at_tx.button if "Update Entry" in b.label][0]
+        del_btn = [b for b in at_tx.button if "Delete Permanently" in b.label][0]
+        assert save_btn.disabled is True
+        assert del_btn.disabled is True
