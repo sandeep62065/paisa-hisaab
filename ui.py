@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import html
 import io
 import math
 import time
@@ -17,6 +18,69 @@ import db
 
 MAX_LOGIN_ATTEMPTS = 5
 LOCKOUT_SECONDS = 60
+
+# ---------------------------------------------------------------------------
+# COLOR PALETTE — Change your app's colors in ONE place right here!
+# ---------------------------------------------------------------------------
+PALETTE: dict[str, str] = {
+    "primary_blue": "#1E3A8A",
+    "teal": "#0D9488",
+    "bright_blue": "#3B82F6",
+    "orange": "#F97316",
+    "purple": "#7C3AED",
+    "yellow": "#FACC15",
+    # Money & Status meanings (consistent everywhere)
+    "in_green": "#16A34A",
+    "out_red": "#DC2626",
+    "pending_orange": "#F97316",
+    "settled_teal": "#0D9488",
+    # Surfaces & Text
+    "bg_start": "#F0FDFA",
+    "bg_end": "#EFF6FF",
+    "panel_bg": "#FFFFFF",
+    "tint_panel": "#F8FAFC",
+    "text_dark": "#0F172A",
+    "text_muted": "#475569",
+    "border_light": "#CBD5E1",
+}
+
+PAGE_GROUP_GRADIENTS: dict[str, tuple[str, str]] = {
+    "entry": ("#1E3A8A", "#0D9488"),
+    "khata_nikasi": ("#7C3AED", "#1E3A8A"),
+    "wallets_transfer": ("#0D9488", "#3B82F6"),
+    "day_close": ("#1E3A8A", "#7C3AED"),
+    "import_backup": ("#0D9488", "#1E3A8A"),
+    "master": ("#3B82F6", "#7C3AED"),
+}
+
+_STATUS_BADGE_MAP: dict[str, tuple[str, str, str]] = {
+    "pending": ("#FFF7ED", "#C2410C", "#F97316"),
+    "partly settled": ("#FEF9C3", "#854D0E", "#FACC15"),
+    "settled": ("#CCFBF1", "#115E59", "#0D9488"),
+    "closed": ("#CCFBF1", "#115E59", "#0D9488"),
+    "reopened": ("#FFF7ED", "#C2410C", "#F97316"),
+    "error": ("#FEE2E2", "#B91C1C", "#DC2626"),
+    "possible duplicate": ("#FEF9C3", "#854D0E", "#FACC15"),
+    "ok": ("#DCFCE7", "#166534", "#16A34A"),
+    "changed": ("#FEE2E2", "#B91C1C", "#DC2626"),
+    "active": ("#DCFCE7", "#166534", "#16A34A"),
+    "inactive": ("#F1F5F9", "#475569", "#94A3B8"),
+    "imported": ("#DBEAFE", "#1E40AF", "#3B82F6"),
+    "undone": ("#F1F5F9", "#475569", "#94A3B8"),
+}
+
+_TONE_BORDER_COLORS: dict[str, str] = {
+    "in": PALETTE["in_green"],
+    "out": PALETTE["out_red"],
+    "teal": PALETTE["teal"],
+    "warning": PALETTE["orange"],
+    "blue": PALETTE["primary_blue"],
+    "bright_blue": PALETTE["bright_blue"],
+    "purple": PALETTE["purple"],
+    "yellow": PALETTE["yellow"],
+}
+
+STYLED_TABLE_ROW_LIMIT = 200
 
 
 def format_inr(amount: Any) -> str:
@@ -64,39 +128,589 @@ def format_date_indian(value: Any) -> str:
     return ""
 
 
+def esc(value: Any) -> str:
+    """HTML-escape any DB or user-supplied text before placing into HTML."""
+    return html.escape("" if value is None else str(value), quote=True)
+
+
 def apply_base_styles() -> None:
-    """Apply clean, simple, mobile-friendly styles."""
-    st.markdown(
-        """
+    """Apply centralized palette CSS, gradients, responsive cards, buttons & mobile layout."""
+    p = PALETTE
+    css = f"""
         <style>
-        .block-container {
-            padding-top: 1.25rem;
-            padding-bottom: 2.5rem;
-            max-width: 960px;
-        }
-        div.stButton > button,
-        div.stDownloadButton > button {
-            min-height: 46px;
-            font-size: 1rem;
-            font-weight: 600;
-            border-radius: 8px;
-        }
-        div[data-testid="stMetric"] {
-            background-color: #f8f9fa;
-            border: 1px solid #e5e7eb;
+        :root {{
+            --ph-primary: {p['primary_blue']};
+            --ph-teal: {p['teal']};
+            --ph-bright-blue: {p['bright_blue']};
+            --ph-orange: {p['orange']};
+            --ph-purple: {p['purple']};
+            --ph-yellow: {p['yellow']};
+            --ph-in: {p['in_green']};
+            --ph-out: {p['out_red']};
+            --ph-bg-start: {p['bg_start']};
+            --ph-bg-end: {p['bg_end']};
+            --ph-panel: {p['panel_bg']};
+            --ph-tint: {p['tint_panel']};
+            --ph-text: {p['text_dark']};
+            --ph-muted: {p['text_muted']};
+            --ph-border: {p['border_light']};
+        }}
+
+        @keyframes phFadeIn {{
+            from {{ opacity: 0; transform: translateY(4px); }}
+            to {{ opacity: 1; transform: translateY(0); }}
+        }}
+
+        .stApp {{
+            background: linear-gradient(135deg, var(--ph-bg-start) 0%, var(--ph-bg-end) 100%);
+            color: var(--ph-text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }}
+
+        .block-container {{
+            background: rgba(255, 255, 255, 0.94);
+            border-radius: 18px;
+            padding: 1.4rem 1.75rem 2.5rem;
+            margin-top: 0.75rem;
+            margin-bottom: 1.5rem;
+            max-width: 1020px;
+            box-shadow: 0 6px 26px rgba(15, 23, 42, 0.06);
+            border: 1px solid rgba(203, 213, 225, 0.7);
+            animation: phFadeIn 0.2s ease-out;
+        }}
+
+        /* Sidebar gradient & crisp white navigation */
+        section[data-testid="stSidebar"] {{
+            background: linear-gradient(180deg, var(--ph-primary) 0%, var(--ph-teal) 100%) !important;
+            color: #FFFFFF !important;
+        }}
+        section[data-testid="stSidebar"] * {{
+            color: #FFFFFF !important;
+        }}
+        section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a {{
             border-radius: 10px;
+            margin: 2px 6px;
+            padding: 6px 10px;
+            transition: background 0.15s ease;
+        }}
+        section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a:hover {{
+            background: rgba(255, 255, 255, 0.16) !important;
+        }}
+        section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a[aria-current="page"] {{
+            background: rgba(255, 255, 255, 0.26) !important;
+            border-left: 4px solid var(--ph-yellow);
+            font-weight: 700 !important;
+        }}
+        section[data-testid="stSidebar"] [data-testid="stNavSectionHeader"] {{
+            color: #E0F2FE !important;
+            font-weight: 700 !important;
+            font-size: 0.78rem !important;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-top: 8px;
+        }}
+        section[data-testid="stSidebar"] div.stButton > button {{
+            background: rgba(255, 255, 255, 0.15) !important;
+            color: #FFFFFF !important;
+            border: 1px solid rgba(255, 255, 255, 0.45) !important;
+        }}
+        section[data-testid="stSidebar"] div.stButton > button:hover {{
+            background: rgba(220, 38, 38, 0.85) !important;
+            border-color: #FFFFFF !important;
+        }}
+
+        /* Page gradient header banner */
+        .ph-page-header {{
+            border-radius: 14px;
+            padding: 1rem 1.25rem;
+            margin-bottom: 1.1rem;
+            color: #FFFFFF;
+            box-shadow: 0 4px 16px rgba(30, 58, 138, 0.16);
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }}
+        .ph-page-header-icon {{
+            font-size: 2rem;
+            line-height: 1;
+            background: rgba(255, 255, 255, 0.18);
+            width: 52px;
+            height: 52px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }}
+        .ph-page-header-title {{
+            font-size: 1.45rem;
+            font-weight: 700;
+            margin: 0;
+            color: #FFFFFF;
+            line-height: 1.2;
+        }}
+        .ph-page-header-sub {{
+            font-size: 0.9rem;
+            margin: 4px 0 0 0;
+            color: rgba(255, 255, 255, 0.92);
+        }}
+
+        /* Rounded tinted panels for forms & containers */
+        div[data-testid="stForm"],
+        div[data-testid="stVerticalBlockBorderWrapper"] {{
+            background-color: var(--ph-tint);
+            border: 1px solid var(--ph-border);
+            border-top: 4px solid var(--ph-bright-blue);
+            border-radius: 12px;
+            padding: 0.9rem 1rem;
+        }}
+
+        /* Rounded inputs */
+        div[data-baseweb="input"] > div,
+        div[data-baseweb="select"] > div,
+        div[data-baseweb="base-input"] > div {{
+            border-radius: 8px !important;
+        }}
+
+        /* KPI & Wallet Cards */
+        .ph-kpi-grid {{
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+            gap: 12px;
+            margin: 8px 0 14px 0;
+        }}
+        .ph-kpi-card {{
+            background: var(--ph-panel);
+            border: 1px solid #E2E8F0;
+            border-left: 5px solid var(--ph-primary);
+            border-radius: 12px;
             padding: 12px 14px;
-        }
-        @media (max-width: 640px) {
-            .block-container {
-                padding-left: 0.9rem;
-                padding-right: 0.9rem;
-            }
-        }
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+        }}
+        .ph-kpi-label {{
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--ph-muted);
+            margin-bottom: 4px;
+        }}
+        .ph-kpi-value {{
+            font-size: 1.32rem;
+            font-weight: 700;
+            color: var(--ph-text);
+            line-height: 1.25;
+        }}
+        .ph-kpi-sub {{
+            font-size: 0.78rem;
+            color: var(--ph-muted);
+            margin-top: 4px;
+        }}
+
+        /* Default Streamlit metric fallback styling */
+        div[data-testid="stMetric"] {{
+            background-color: var(--ph-panel);
+            border: 1px solid #E2E8F0;
+            border-left: 5px solid var(--ph-bright-blue);
+            border-radius: 12px;
+            padding: 12px 14px;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+        }}
+
+        /* Tabs & Expanders */
+        div[data-baseweb="tab-list"] {{
+            background: #EFF6FF;
+            border-radius: 10px;
+            padding: 4px;
+            gap: 4px;
+        }}
+        button[data-baseweb="tab"] {{
+            border-radius: 8px !important;
+            font-weight: 600 !important;
+            color: var(--ph-text) !important;
+            padding: 8px 14px !important;
+        }}
+        button[data-baseweb="tab"][aria-selected="true"] {{
+            background: var(--ph-primary) !important;
+            color: #FFFFFF !important;
+        }}
+        details[data-testid="stExpander"] {{
+            border-radius: 12px !important;
+            border: 1px solid var(--ph-border) !important;
+            background: #FFFFFF !important;
+            overflow: hidden;
+        }}
+        details[data-testid="stExpander"] > summary {{
+            background: #EFF6FF !important;
+            color: var(--ph-primary) !important;
+            font-weight: 600 !important;
+            padding: 10px 14px !important;
+        }}
+
+        /* Base Buttons */
+        div.stButton > button,
+        div.stDownloadButton > button,
+        div[data-testid="stFormSubmitButton"] > button {{
+            min-height: 46px;
+            font-size: 0.98rem;
+            font-weight: 600;
+            border-radius: 10px;
+            transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
+        }}
+        div.stButton > button:hover:not(:disabled),
+        div.stDownloadButton > button:hover:not(:disabled),
+        div[data-testid="stFormSubmitButton"] > button:hover:not(:disabled) {{
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+        }}
+
+        /* Semantic Buttons via hidden marker siblings */
+        div.element-container:has(.ph-btn-marker),
+        div[data-testid="stElementContainer"]:has(.ph-btn-marker) {{
+            margin: 0 !important;
+            padding: 0 !important;
+            height: 0 !important;
+            min-height: 0 !important;
+            overflow: hidden;
+        }}
+        div[data-testid="stElementContainer"]:has(.ph-btn-save) + div[data-testid="stElementContainer"] button,
+        div.element-container:has(.ph-btn-save) + div.element-container button {{
+            background-color: var(--ph-in) !important;
+            border-color: var(--ph-in) !important;
+            color: #FFFFFF !important;
+        }}
+        div[data-testid="stElementContainer"]:has(.ph-btn-delete) + div[data-testid="stElementContainer"] button,
+        div.element-container:has(.ph-btn-delete) + div.element-container button {{
+            background-color: var(--ph-out) !important;
+            border-color: var(--ph-out) !important;
+            color: #FFFFFF !important;
+        }}
+        div[data-testid="stElementContainer"]:has(.ph-btn-export) + div[data-testid="stElementContainer"] button,
+        div.element-container:has(.ph-btn-export) + div.element-container button,
+        div.stDownloadButton > button {{
+            background-color: var(--ph-orange) !important;
+            border-color: var(--ph-orange) !important;
+            color: #FFFFFF !important;
+        }}
+        div[data-testid="stElementContainer"]:has(.ph-btn-clear) + div[data-testid="stElementContainer"] button,
+        div.element-container:has(.ph-btn-clear) + div.element-container button {{
+            background-color: #FFFFFF !important;
+            border: 2px solid #94A3B8 !important;
+            color: #334155 !important;
+        }}
+        div[data-testid="stElementContainer"]:has(.ph-btn-in-active) + div[data-testid="stElementContainer"] button,
+        div.element-container:has(.ph-btn-in-active) + div.element-container button {{
+            background-color: var(--ph-in) !important;
+            border: 2px solid var(--ph-in) !important;
+            color: #FFFFFF !important;
+            min-height: 56px !important;
+            font-size: 1.05rem !important;
+        }}
+        div[data-testid="stElementContainer"]:has(.ph-btn-in-idle) + div[data-testid="stElementContainer"] button,
+        div.element-container:has(.ph-btn-in-idle) + div.element-container button {{
+            background-color: #ECFDF5 !important;
+            border: 2px solid var(--ph-in) !important;
+            color: #15803D !important;
+            min-height: 56px !important;
+            font-size: 1.05rem !important;
+        }}
+        div[data-testid="stElementContainer"]:has(.ph-btn-out-active) + div[data-testid="stElementContainer"] button,
+        div.element-container:has(.ph-btn-out-active) + div.element-container button {{
+            background-color: var(--ph-out) !important;
+            border: 2px solid var(--ph-out) !important;
+            color: #FFFFFF !important;
+            min-height: 56px !important;
+            font-size: 1.05rem !important;
+        }}
+        div[data-testid="stElementContainer"]:has(.ph-btn-out-idle) + div[data-testid="stElementContainer"] button,
+        div.element-container:has(.ph-btn-out-idle) + div.element-container button {{
+            background-color: #FEF2F2 !important;
+            border: 2px solid var(--ph-out) !important;
+            color: #B91C1C !important;
+            min-height: 56px !important;
+            font-size: 1.05rem !important;
+        }}
+
+        /* Read-only Styled Summary Table (<200 rows) */
+        .ph-table-scroll {{
+            width: 100%;
+            overflow-x: auto;
+            border-radius: 12px;
+            border: 1px solid #CBD5E1;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+            margin: 6px 0 14px 0;
+            background: #FFFFFF;
+        }}
+        table.ph-table {{
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.92rem;
+            color: var(--ph-text);
+        }}
+        table.ph-table thead th {{
+            background: var(--ph-primary);
+            color: #FFFFFF;
+            text-align: left;
+            padding: 10px 12px;
+            font-weight: 700;
+            white-space: nowrap;
+        }}
+        table.ph-table tbody tr:nth-child(even) {{
+            background: #F8FAFC;
+        }}
+        table.ph-table tbody tr:hover {{
+            background: #EFF6FF;
+        }}
+        table.ph-table td {{
+            padding: 9px 12px;
+            border-top: 1px solid #E2E8F0;
+            vertical-align: middle;
+        }}
+        table.ph-table tr.ph-total-row td {{
+            background: #DBEAFE !important;
+            font-weight: 700;
+            border-top: 2px solid var(--ph-primary);
+            color: var(--ph-primary);
+        }}
+        .ph-amt-in {{
+            color: var(--ph-in);
+            font-weight: 700;
+            white-space: nowrap;
+        }}
+        .ph-amt-out {{
+            color: var(--ph-out);
+            font-weight: 700;
+            white-space: nowrap;
+        }}
+        .ph-badge {{
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            white-space: nowrap;
+        }}
+
+        /* Login Hero Card */
+        .ph-login-hero {{
+            background: linear-gradient(135deg, var(--ph-primary) 0%, var(--ph-teal) 100%);
+            color: #FFFFFF;
+            border-radius: 16px;
+            padding: 1.5rem 1.4rem;
+            text-align: center;
+            margin: 0.5rem auto 1rem auto;
+            max-width: 520px;
+            box-shadow: 0 8px 24px rgba(30, 58, 138, 0.22);
+        }}
+        .ph-login-hero h1 {{
+            margin: 0;
+            font-size: 1.75rem;
+            color: #FFFFFF;
+        }}
+        .ph-login-hero p {{
+            margin: 6px 0 0 0;
+            color: #E0F2FE;
+            font-size: 0.92rem;
+        }}
+
+        /* Mobile responsiveness */
+        @media (max-width: 640px) {{
+            .block-container {{
+                padding: 0.95rem 0.85rem 2rem;
+                border-radius: 12px;
+                margin-top: 0.25rem;
+            }}
+            div[data-testid="stHorizontalBlock"] {{
+                flex-direction: column !important;
+                gap: 0.55rem !important;
+            }}
+            div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
+                width: 100% !important;
+                flex: 1 1 100% !important;
+            }}
+            .ph-page-header {{
+                padding: 0.85rem 1rem;
+            }}
+            .ph-page-header-title {{
+                font-size: 1.2rem;
+            }}
+            div.stButton > button,
+            div.stDownloadButton > button {{
+                min-height: 50px;
+            }}
+        }}
         </style>
+    """
+    st.markdown(css, unsafe_allow_html=True)
+
+
+def mark_next_button(kind: str) -> None:
+    """Attach a zero-height hidden marker so the next button gets its semantic color."""
+    allowed = {
+        "save",
+        "delete",
+        "export",
+        "clear",
+        "in-active",
+        "in-idle",
+        "out-active",
+        "out-idle",
+    }
+    cls = f"ph-btn-{kind}" if kind in allowed else "ph-btn-clear"
+    st.markdown(f'<span class="ph-btn-marker {cls}"></span>', unsafe_allow_html=True)
+
+
+def render_page_header(
+    title: str,
+    subtitle: str = "",
+    icon: str = "📒",
+    group: str = "entry",
+) -> None:
+    """Render a full-width gradient header banner using safe HTML escaping."""
+    c1, c2 = PAGE_GROUP_GRADIENTS.get(group, PAGE_GROUP_GRADIENTS["entry"])
+    sub_html = f'<p class="ph-page-header-sub">{esc(subtitle)}</p>' if subtitle else ""
+    st.markdown(
+        f"""
+        <div class="ph-page-header" style="background: linear-gradient(135deg, {c1} 0%, {c2} 100%);">
+            <div class="ph-page-header-icon">{esc(icon)}</div>
+            <div>
+                <h1 class="ph-page-header-title">{esc(title)}</h1>
+                {sub_html}
+            </div>
+        </div>
         """,
         unsafe_allow_html=True,
     )
+
+
+def render_status_badge(label: str) -> str:
+    """Return an HTML-escaped colored status pill for Closed, Pending, Settled, etc."""
+    key = (label or "").strip().lower()
+    bg, fg, border = _STATUS_BADGE_MAP.get(key, ("#F1F5F9", "#334155", "#CBD5E1"))
+    return (
+        f'<span class="ph-badge" style="background:{bg};color:{fg};border:1px solid {border};">'
+        f"{esc(label)}</span>"
+    )
+
+
+def render_kpi_cards(cards: list[dict[str, Any]]) -> None:
+    """Render rounded KPI cards with soft shadow and semantic colored left border.
+
+    Each card dict supports: label, value, tone ('in'|'out'|'teal'|'warning'|'blue'|'purple'|'yellow'), subtext (optional).
+    """
+    if not cards:
+        return
+    parts: list[str] = ['<div class="ph-kpi-grid">']
+    for card in cards:
+        tone = card.get("tone", "blue")
+        border_col = _TONE_BORDER_COLORS.get(tone, PALETTE["primary_blue"])
+        val_color = PALETTE["text_dark"]
+        if tone == "in":
+            val_color = PALETTE["in_green"]
+        elif tone == "out":
+            val_color = PALETTE["out_red"]
+        elif tone == "teal":
+            val_color = PALETTE["teal"]
+        sub = card.get("subtext")
+        sub_html = f'<div class="ph-kpi-sub">{esc(sub)}</div>' if sub else ""
+        parts.append(
+            f'<div class="ph-kpi-card" style="border-left-color:{border_col};">'
+            f'<div class="ph-kpi-label">{esc(card.get("label", ""))}</div>'
+            f'<div class="ph-kpi-value" style="color:{val_color};">{esc(card.get("value", ""))}</div>'
+            f"{sub_html}"
+            "</div>"
+        )
+    parts.append("</div>")
+    st.markdown("".join(parts), unsafe_allow_html=True)
+
+
+def render_styled_table(
+    headers: list[str],
+    rows: list[list[dict[str, Any]]],
+    totals_row: list[dict[str, Any]] | None = None,
+) -> None:
+    """Render a read-only HTML summary table (< 200 rows) with strict html.escape on every cell.
+
+    Automatically falls back to st.dataframe if rows >= 200 so big tables remain fast.
+    Each cell dict has {'text': ..., 'tone': optional ('in'|'out'|'badge'|'bold')}.
+    """
+    if not rows:
+        return
+
+    if len(rows) >= STYLED_TABLE_ROW_LIMIT:
+        flat_records = [
+            {headers[i]: (cell.get("text", "") if i < len(row) else "") for i, cell in enumerate(row)}
+            for row in rows
+        ]
+        st.dataframe(pd.DataFrame(flat_records), width="stretch", hide_index=True)
+        return
+
+    def _cell_html(cell: dict[str, Any]) -> str:
+        raw_txt = cell.get("text", "")
+        tone = cell.get("tone", "")
+        if tone == "badge":
+            return f"<td>{render_status_badge(str(raw_txt))}</td>"
+        if tone == "in":
+            return f'<td class="ph-amt-in">{esc(raw_txt)}</td>'
+        if tone == "out":
+            return f'<td class="ph-amt-out">{esc(raw_txt)}</td>'
+        if tone == "bold":
+            return f"<td><strong>{esc(raw_txt)}</strong></td>"
+        return f"<td>{esc(raw_txt)}</td>"
+
+    html_parts: list[str] = ['<div class="ph-table-scroll"><table class="ph-table"><thead><tr>']
+    for h in headers:
+        html_parts.append(f"<th>{esc(h)}</th>")
+    html_parts.append("</tr></thead><tbody>")
+
+    for row in rows:
+        html_parts.append("<tr>")
+        for cell in row:
+            html_parts.append(_cell_html(cell))
+        html_parts.append("</tr>")
+
+    if totals_row:
+        html_parts.append('<tr class="ph-total-row">')
+        for cell in totals_row:
+            html_parts.append(f"<td>{esc(cell.get('text', ''))}</td>")
+        html_parts.append("</tr>")
+
+    html_parts.append("</tbody></table></div>")
+    st.markdown("".join(html_parts), unsafe_allow_html=True)
+
+
+def style_dataframe(
+    df: pd.DataFrame,
+    direction_col: str | None = None,
+    status_col: str | None = None,
+) -> pd.DataFrame | Any:
+    """Apply lightweight Styler colors to st.dataframe when rows < 200; keep big tables fast."""
+    if df.empty or len(df) >= STYLED_TABLE_ROW_LIMIT:
+        return df
+
+    styler = df.style
+
+    if direction_col and direction_col in df.columns:
+        def _dir_style(val: Any) -> str:
+            s = str(val).strip()
+            if s.startswith("In") or s == "आया":
+                return f"color: {PALETTE['in_green']}; font-weight: 700;"
+            if s.startswith("Out") or s == "गया":
+                return f"color: {PALETTE['out_red']}; font-weight: 700;"
+            return ""
+        styler = styler.map(_dir_style, subset=[direction_col])
+
+    if status_col and status_col in df.columns:
+        def _status_style(val: Any) -> str:
+            key = str(val).strip().lower()
+            if key in _STATUS_BADGE_MAP:
+                bg, fg, _ = _STATUS_BADGE_MAP[key]
+                return f"background-color: {bg}; color: {fg}; font-weight: 700;"
+            if "changed" in key:
+                bg, fg, _ = _STATUS_BADGE_MAP["changed"]
+                return f"background-color: {bg}; color: {fg}; font-weight: 700;"
+            return ""
+        styler = styler.map(_status_style, subset=[status_col])
+
+    return styler
 
 
 def logout_callback() -> None:
@@ -113,8 +727,15 @@ def require_auth() -> bool:
     if st.session_state["auth_logged_in"]:
         return True
 
-    st.title("Paisa Hisaab / पैसा हिसाब")
-    st.caption("Personal & Business Money Record Book | निजी और व्यापार हिसाब किताब")
+    st.markdown(
+        """
+        <div class="ph-login-hero">
+            <h1>📒 Paisa Hisaab / पैसा हिसाब</h1>
+            <p>Personal &amp; Business Money Record Book | निजी और व्यापार हिसाब किताब</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     try:
         expected_password = db.get_app_password()

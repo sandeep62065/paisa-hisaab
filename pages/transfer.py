@@ -48,11 +48,11 @@ def main() -> None:
         st.stop()
     _apply_pending_resets()
 
-    st.title("Transfer / ट्रांसफर")
-    st.caption(
-        "Move money between your own wallets (e.g. Bank to Cash). "
-        "Transfers never count in daily In/Out or Counter Nikasi. / "
-        "अपने वॉलेट के बीच पैसे भेजें — यह रोज़ाना आया/गया में नहीं जुड़ता।"
+    ui.render_page_header(
+        title="Transfer / ट्रांसफर",
+        subtitle="Move money between your own wallets (never counted in In/Out) | अपने वॉलेट के बीच पैसे भेजें",
+        icon="🔁",
+        group="wallets_transfer",
     )
 
     try:
@@ -121,6 +121,7 @@ def main() -> None:
                 key="tr_new_remarks",
             )
 
+            ui.mark_next_button("save")
             if st.button(
                 "Save Transfer / ट्रांसफर सेव करें",
                 type="primary",
@@ -183,6 +184,7 @@ def main() -> None:
         with f4:
             st.write("")
             st.write("")
+            ui.mark_next_button("clear")
             st.button(
                 "Reset / रीसेट",
                 on_click=_reset_filters_callback,
@@ -208,9 +210,20 @@ def main() -> None:
         (Decimal(str(t["amount"])) for t in transfers),
         Decimal("0.00"),
     )
-    m1, m2 = st.columns(2)
-    m1.metric("Total Transferred / कुल ट्रांसफर", ui.format_inr(total_transferred))
-    m2.metric("Transfers Count / कुल संख्या", len(transfers))
+    ui.render_kpi_cards(
+        [
+            {
+                "label": "Total Transferred / कुल ट्रांसफर",
+                "value": ui.format_inr(total_transferred),
+                "tone": "teal",
+            },
+            {
+                "label": "Transfers Count / कुल संख्या",
+                "value": str(len(transfers)),
+                "tone": "bright_blue",
+            },
+        ]
+    )
 
     if not transfers:
         st.info("No transfers found for these filters. / कोई ट्रांसफर नहीं मिला।")
@@ -346,6 +359,7 @@ def main() -> None:
             key=f"tr_edit_{selected_tr_id}_remarks",
         )
 
+        ui.mark_next_button("save")
         if st.button(
             "Update Transfer / अपडेट करें",
             type="primary",
@@ -388,6 +402,7 @@ def main() -> None:
             "Yes, permanently delete this transfer / हाँ, इसे हटाएँ",
             key=f"tr_del_confirm_{selected_tr_id}",
         )
+        ui.mark_next_button("delete")
         if st.button(
             "Delete Permanently / हमेशा के लिए हटाएँ",
             type="primary",

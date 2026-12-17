@@ -63,24 +63,35 @@ def _render_closed_day_panel(
     day_closes: list[dict],
 ) -> None:
     """Render read-only closed figures and the Reopen form with stale warning."""
+    badge = ui.render_status_badge("Closed")
+    st.markdown(
+        f'<div style="margin-bottom:8px;">{badge} '
+        f'<span style="font-weight:700;color:#0F172A;">{ui.esc(ui.format_date_indian(chosen_date))}</span></div>',
+        unsafe_allow_html=True,
+    )
     st.success(
         f"**{ui.format_date_indian(chosen_date)} is CLOSED / यह दिन बंद (लॉक) है।**\n\n"
         "Entries, edits, deletions, transfers, and Nikasi settlements on this date are locked. / "
         "इस तारीख में नई एंट्री, बदलाव, डिलीट या ट्रांसफर लॉक हैं।"
     )
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Opening Cash / ओपनिंग", ui.format_inr(existing_close.get("opening_cash")))
-    c2.metric("Expected Cash / संभावित नकद", ui.format_inr(existing_close.get("expected_cash")))
-    c3.metric("Actual Counted / गिना नकद", ui.format_inr(existing_close.get("actual_cash")))
     diff_dec = Decimal(str(existing_close.get("difference") or 0)).quantize(Decimal("0.01"))
-    c4.metric("Difference / अंतर", ui.format_inr(diff_dec))
-
-    c5, c6, c7, c8 = st.columns(4)
-    c5.metric("Day In / आया", ui.format_inr(existing_close.get("total_in")))
-    c6.metric("Day Out / गया", ui.format_inr(existing_close.get("total_out")))
-    c7.metric("Transfer In / आया ट्रांसफर", ui.format_inr(existing_close.get("transfers_in")))
-    c8.metric("Transfer Out / गया ट्रांसफर", ui.format_inr(existing_close.get("transfers_out")))
+    ui.render_kpi_cards(
+        [
+            {"label": "Opening Cash / ओपनिंग", "value": ui.format_inr(existing_close.get("opening_cash")), "tone": "blue"},
+            {"label": "Expected Cash / संभावित नकद", "value": ui.format_inr(existing_close.get("expected_cash")), "tone": "teal"},
+            {"label": "Actual Counted / गिना नकद", "value": ui.format_inr(existing_close.get("actual_cash")), "tone": "in"},
+            {"label": "Difference / अंतर", "value": ui.format_inr(diff_dec), "tone": "teal" if diff_dec == 0 else "out"},
+        ]
+    )
+    ui.render_kpi_cards(
+        [
+            {"label": "Day In / आया", "value": ui.format_inr(existing_close.get("total_in")), "tone": "in"},
+            {"label": "Day Out / गया", "value": ui.format_inr(existing_close.get("total_out")), "tone": "out"},
+            {"label": "Transfer In / आया ट्रांसफर", "value": ui.format_inr(existing_close.get("transfers_in")), "tone": "teal"},
+            {"label": "Transfer Out / गया ट्रांसफर", "value": ui.format_inr(existing_close.get("transfers_out")), "tone": "warning"},
+        ]
+    )
 
     st.caption(
         f"Wallet: **{existing_close.get('wallet_name', 'Cash')}** | "
@@ -205,15 +216,16 @@ def _render_open_day_panel(
         st.caption(
             f"Wallet: **{wallet['name']}** | Old dues (ph_opening_balances) never affect cash close."
         )
-        p1, p2, p3 = st.columns(3)
-        p1.metric("Opening Cash (Prev Day) / ओपनिंग", ui.format_inr(preview["opening_cash"]))
-        p2.metric("Today In / आज आया (+)", ui.format_inr(preview["total_in"]))
-        p3.metric("Today Out / आज गया (-)", ui.format_inr(preview["total_out"]))
-
-        p4, p5, p6 = st.columns(3)
-        p4.metric("Transfers In (+)", ui.format_inr(preview["transfers_in"]))
-        p5.metric("Transfers Out (-)", ui.format_inr(preview["transfers_out"]))
-        p6.metric("Expected Cash / संभावित नकद", ui.format_inr(preview["expected_cash"]))
+        ui.render_kpi_cards(
+            [
+                {"label": "Opening Cash (Prev Day) / ओपनिंग", "value": ui.format_inr(preview["opening_cash"]), "tone": "blue"},
+                {"label": "Today In / आज आया (+)", "value": ui.format_inr(preview["total_in"]), "tone": "in"},
+                {"label": "Today Out / आज गया (-)", "value": ui.format_inr(preview["total_out"]), "tone": "out"},
+                {"label": "Transfers In (+)", "value": ui.format_inr(preview["transfers_in"]), "tone": "teal"},
+                {"label": "Transfers Out (-)", "value": ui.format_inr(preview["transfers_out"]), "tone": "warning"},
+                {"label": "Expected Cash / संभावित नकद", "value": ui.format_inr(preview["expected_cash"]), "tone": "purple"},
+            ]
+        )
 
     st.write("")
     with st.container(border=True):
@@ -259,6 +271,7 @@ def _render_open_day_panel(
             key="dc_close_confirm",
         )
 
+        ui.mark_next_button("save")
         if st.button(
             "Close this day / आज का दिन बंद करें",
             type="primary",
@@ -336,6 +349,7 @@ def _render_history_and_logs(
             )
         with f3:
             st.write("")
+            ui.mark_next_button("clear")
             st.button(
                 "Reset / रीसेट",
                 on_click=_reset_history_filters_callback,
@@ -364,12 +378,16 @@ def _render_history_and_logs(
             (Decimal(str(r.get("difference") or 0)).quantize(Decimal("0.01")) for r in filtered),
             Decimal("0.00"),
         )
-        m1, m2 = st.columns(2)
-        m1.metric("Rows Shown / कुल दिन", len(filtered))
         diff_prefix = "+" if total_diff > 0 else ("-" if total_diff < 0 else "")
-        m2.metric(
-            "Total Difference (Filtered) / कुल अंतर",
-            f"{diff_prefix}{ui.format_inr(abs(total_diff))}",
+        ui.render_kpi_cards(
+            [
+                {"label": "Rows Shown / कुल दिन", "value": str(len(filtered)), "tone": "blue"},
+                {
+                    "label": "Total Difference (Filtered) / कुल अंतर",
+                    "value": f"{diff_prefix}{ui.format_inr(abs(total_diff))}",
+                    "tone": "teal" if total_diff == 0 else "out",
+                },
+            ]
         )
 
         if not filtered:
@@ -434,7 +452,11 @@ def _render_history_and_logs(
                     "an earlier day's change shifted their expected cash. Reopen and re-close those dates to update saved figures."
                 )
 
-            st.dataframe(pd.DataFrame(display_rows), width="stretch", hide_index=True)
+            st.dataframe(
+                ui.style_dataframe(pd.DataFrame(display_rows), status_col="Status"),
+                width="stretch",
+                hide_index=True,
+            )
 
             exp_df = pd.DataFrame(export_rows)
             today_str = today_ist.isoformat()
@@ -489,10 +511,11 @@ def main() -> None:
         st.stop()
     _apply_pending_resets()
 
-    st.title("Day Close / दिन का हिसाब")
-    st.caption(
-        "Count cash at day-end, lock that date against accidental edits, or reopen with a reason. / "
-        "दिन के अंत में गल्ले का नकद मिलाएं और तारीख को लॉक करें।"
+    ui.render_page_header(
+        title="Day Close / दिन का हिसाब",
+        subtitle="Count cash at day-end, lock that date against accidental edits, or reopen with a reason",
+        icon="🔒",
+        group="day_close",
     )
 
     today_ist = db.get_ist_today()

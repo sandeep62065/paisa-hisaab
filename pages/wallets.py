@@ -61,30 +61,40 @@ def _render_wallet_cards(
         balances[acc["id"]] = res
         grand_total += res["balance"]
 
-    st.metric(
-        f"Grand Total (All Active Wallets) / कुल बैलेंस ({ui.format_date_indian(as_of_date)})",
-        ui.format_inr(grand_total),
+    grand_tone = "teal" if grand_total >= 0 else "out"
+    ui.render_kpi_cards(
+        [
+            {
+                "label": f"Grand Total (All Active Wallets) / कुल बैलेंस ({ui.format_date_indian(as_of_date)})",
+                "value": ui.format_inr(grand_total),
+                "tone": grand_tone,
+            }
+        ]
     )
 
     if not active_accounts:
         st.info("No active wallets found. Add one in the Manage Wallets tab.")
         return balances
 
-    cols_per_row = 2 if len(active_accounts) <= 4 else 3
-    for start in range(0, len(active_accounts), cols_per_row):
-        row_accs = active_accounts[start : start + cols_per_row]
-        cols = st.columns(len(row_accs))
-        for col, acc in zip(cols, row_accs):
-            bal = balances[acc["id"]]["balance"]
-            ob_date = db._parse_optional_date(acc.get("opening_date"))
-            cutoff_note = (
-                f" | From {ui.format_date_indian(ob_date)}" if ob_date else ""
-            )
-            with col:
-                st.metric(
-                    label=f"{acc['name']} ({acc['account_type']}{cutoff_note})",
-                    value=ui.format_inr(bal),
-                )
+    type_tones = {"Cash": "in", "Bank": "blue", "UPI": "purple", "Other": "warning"}
+    wallet_cards = []
+    for acc in active_accounts:
+        bal = balances[acc["id"]]["balance"]
+        ob_date = db._parse_optional_date(acc.get("opening_date"))
+        cutoff_note = (
+            f"From {ui.format_date_indian(ob_date)}" if ob_date else "All dates"
+        )
+        acc_type = acc.get("account_type", "Other")
+        tone = "out" if bal < 0 else type_tones.get(acc_type, "warning")
+        wallet_cards.append(
+            {
+                "label": f"{acc['name']} ({acc_type})",
+                "value": ui.format_inr(bal),
+                "tone": tone,
+                "subtext": cutoff_note,
+            }
+        )
+    ui.render_kpi_cards(wallet_cards)
 
     return balances
 
@@ -128,6 +138,7 @@ def _render_statement_tab(
     with f3:
         st.write("")
         st.write("")
+        ui.mark_next_button("clear")
         st.button(
             "Reset / रीसेट",
             on_click=_reset_statement_filters,
@@ -173,7 +184,11 @@ def _render_statement_tab(
             for r in rows
         ]
     )
-    st.dataframe(display_df, width="stretch", hide_index=True)
+    st.dataframe(
+        ui.style_dataframe(display_df, direction_col="Type / विवरण"),
+        width="stretch",
+        hide_index=True,
+    )
 
     export_df = pd.DataFrame(
         [
@@ -337,6 +352,7 @@ def _render_opening_balance_tab(all_accounts: list[dict]) -> None:
             key=f"wl_ob_date_{selected_id}",
         )
 
+    ui.mark_next_button("save")
     if st.button(
         "Save Opening Balance / ओपनिंग बैलेंस सेव करें",
         type="primary",
@@ -392,6 +408,7 @@ def _render_manage_wallets_tab(all_accounts: list[dict]) -> None:
                 key="wl_new_ob_date",
             )
 
+        ui.mark_next_button("save")
         if st.button(
             "Add Wallet / वॉलेट जोड़ें",
             type="primary",
@@ -456,6 +473,7 @@ def _render_manage_wallets_tab(all_accounts: list[dict]) -> None:
 
     b1, b2, b3 = st.columns(3)
     with b1:
+        ui.mark_next_button("save")
         if st.button(
             "Save Changes / सेव करें",
             type="primary",
@@ -491,6 +509,7 @@ def _render_manage_wallets_tab(all_accounts: list[dict]) -> None:
                 ui.show_friendly_error(exc, "Could not change wallet status")
     with b3:
         has_entries = db.wallet_has_entries(selected_id)
+        ui.mark_next_button("delete")
         if st.button(
             "Delete Wallet / हटाएँ",
             type="secondary",
@@ -517,8 +536,12 @@ def main() -> None:
         st.stop()
     _apply_pending_resets()
 
-    st.title("Wallets / वॉलेट")
-    st.caption("Cash, Bank, UPI & Other wallet balances, statements, and cash check")
+    ui.render_page_header(
+        title="Wallets / वॉलेट",
+        subtitle="Cash, Bank, UPI & Other wallet balances, statements, and cash check",
+        icon="👛",
+        group="wallets_transfer",
+    )
 
     try:
         all_accounts = db.fetch_accounts(active_only=False)

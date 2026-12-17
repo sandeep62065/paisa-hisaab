@@ -1830,3 +1830,81 @@ def test_day_close_locks_all_write_paths_and_import_preview() -> None:
             "10-12-2026" in e.value and "Day is closed, reopen it on the Day Close page" in e.value
             for e in at_tx.error
         )
+
+
+def test_ui_xss_escaping_and_styled_table_rules() -> None:
+    xss_script = "<script>alert(1)</script>"
+    xss_bold = "<b>x</b>"
+
+    # 1. Centralized palette & zero external font/CDN links in CSS
+    assert ui.PALETTE["primary_blue"] == "#1E3A8A"
+    assert ui.PALETTE["in_green"] == "#16A34A"
+    assert ui.PALETTE["out_red"] == "#DC2626"
+    rendered_blocks: list[str] = []
+    with patch("streamlit.markdown", side_effect=lambda html_str, **kw: rendered_blocks.append(str(html_str))):
+        ui.apply_base_styles()
+        css_blob = "\n".join(rendered_blocks).lower()
+        assert "fonts.googleapis" not in css_blob
+        assert "http://" not in css_blob
+        assert "https://" not in css_blob
+
+    # 2. Quick Entry rendered HTML escapes person_name, purpose, category & wallet
+    fake_cats = [{"id": "c1", "name": "Business / व्यापार", "direction_type": "Both", "is_active": True}]
+    fake_recent = [
+        {
+            "id": "tx_xss",
+            "txn_date": "2026-12-17",
+            "direction": "In",
+            "amount": 500.0,
+            "category_id": "c1",
+            "category_name": "Business / व्यापार",
+            "person_name": xss_script,
+            "account_name": "Cash / नकद",
+            "payment_mode": "Cash",
+            "purpose": xss_bold,
+            "remarks": f"{xss_script} {xss_bold}",
+        }
+    ]
+    at_qe = AppTest.from_file(str(PROJECT_DIR / "pages/quick_entry.py"), default_timeout=10)
+    at_qe.session_state["auth_logged_in"] = True
+    with (
+        patch("db.fetch_today_summary", return_value={"total_in": Decimal("500.00"), "total_out": Decimal("0.00"), "net": Decimal("500.00")}),
+        patch("db.fetch_categories", return_value=fake_cats),
+        patch("db.fetch_people", return_value=[{"id": "p1", "name": xss_script, "person_type": "Staff", "is_active": True}]),
+        patch("db.fetch_accounts", return_value=_sample_accounts()),
+        patch("db.fetch_recent_transactions", return_value=fake_recent),
+    ):
+        at_qe.run()
+        assert not at_qe.exception
+        all_md = "\n".join(m.value for m in at_qe.markdown)
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in all_md
+        assert "&lt;b&gt;x&lt;/b&gt;" in all_md
+        assert xss_script not in all_md
+        assert xss_bold not in all_md
+
+    # 3. Direct render helpers escape remarks, person name & purpose, and >=200 rows uses st.dataframe
+    captured_html: list[str] = []
+    captured_dfs: list[pd.DataFrame] = []
+    with (
+        patch("streamlit.markdown", side_effect=lambda h, **kw: captured_html.append(str(h))),
+        patch("streamlit.dataframe", side_effect=lambda df, **kw: captured_dfs.append(df)),
+    ):
+        ui.render_styled_table(
+            headers=["Person", "Purpose", "Remarks"],
+            rows=[[{"text": xss_script}, {"text": xss_bold}, {"text": f"{xss_script} {xss_bold}"}]],
+            totals_row=[{"text": xss_bold}, {"text": ""}, {"text": xss_script}],
+        )
+        ui.render_kpi_cards([{"label": xss_bold, "value": xss_script, "tone": "in"}])
+        ui.render_page_header(title=xss_script, subtitle=xss_bold)
+
+        joined = "\n".join(captured_html)
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in joined
+        assert "&lt;b&gt;x&lt;/b&gt;" in joined
+        assert xss_script not in joined
+        assert xss_bold not in joined
+
+        # 200-row table automatically falls back to st.dataframe instead of HTML table
+        big_rows = [[{"text": f"Row {i}"}, {"text": xss_bold}, {"text": "OK"}] for i in range(200)]
+        ui.render_styled_table(headers=["Name", "Purpose", "Status"], rows=big_rows)
+        assert len(captured_dfs) == 1
+        assert len(captured_dfs[0]) == 200

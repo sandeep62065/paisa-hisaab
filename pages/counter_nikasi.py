@@ -156,6 +156,7 @@ def _render_settle_and_undo_section(
                 key="cn_settle_remarks",
             )
 
+            ui.mark_next_button("save")
             if st.button(
                 "Save Settlement / सेटलमेंट सेव करें",
                 type="primary",
@@ -248,6 +249,7 @@ def _render_settle_and_undo_section(
                 "हाँ, इस सेटलमेंट को वापस लें",
                 key=f"cn_undo_confirm_{chosen_sid}",
             )
+            ui.mark_next_button("delete")
             if st.button(
                 "Undo Settlement / सेटलमेंट वापस लें",
                 type="secondary",
@@ -278,9 +280,11 @@ def main() -> None:
         st.stop()
     _init_filter_defaults()
 
-    st.title("Counter Nikasi / काउंटर निकासी")
-    st.caption(
-        "Counts Counter Nikasi Out entries only, with Returned / Adjusted / Pending tracking"
+    ui.render_page_header(
+        title="Counter Nikasi / काउंटर निकासी",
+        subtitle="Counts Counter Nikasi Out entries only, with Returned / Adjusted / Pending tracking",
+        icon="🏧",
+        group="khata_nikasi",
     )
 
     try:
@@ -342,6 +346,7 @@ def main() -> None:
         with c6:
             st.write("")
             st.write("")
+            ui.mark_next_button("clear")
             st.button(
                 "Reset / रीसेट",
                 on_click=_reset_filters_callback,
@@ -382,11 +387,18 @@ def main() -> None:
     grand_adjusted = sum((e["adjusted_amount"] for e in entries), Decimal("0.00"))
     grand_pending = sum((e["pending_amount"] for e in entries), Decimal("0.00"))
 
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Total Taken / कुल निकासी", ui.format_inr(grand_taken))
-    m2.metric("Total Returned / कुल वापस", ui.format_inr(grand_returned))
-    m3.metric("Total Adjusted / कुल एडजस्ट", ui.format_inr(grand_adjusted))
-    m4.metric("Total Pending / कुल बाकी", ui.format_inr(grand_pending))
+    ui.render_kpi_cards(
+        [
+            {"label": "Total Taken / कुल निकासी", "value": ui.format_inr(grand_taken), "tone": "out"},
+            {"label": "Total Returned / कुल वापस", "value": ui.format_inr(grand_returned), "tone": "in"},
+            {"label": "Total Adjusted / कुल एडजस्ट", "value": ui.format_inr(grand_adjusted), "tone": "teal"},
+            {
+                "label": "Total Pending / कुल बाकी",
+                "value": ui.format_inr(grand_pending),
+                "tone": "warning" if grand_pending > 0 else "teal",
+            },
+        ]
+    )
     st.caption(f"Showing {len(entries)} Counter Nikasi entry/entries")
 
     if not entries:
@@ -418,20 +430,40 @@ def main() -> None:
     )
 
     st.subheader("Person-wise Totals / व्यक्ति के अनुसार कुल")
-    totals_df = pd.DataFrame(
+    totals_headers = [
+        "Person / व्यक्ति",
+        "Entries / एंट्री",
+        "Taken / ली गई",
+        "Returned / वापस",
+        "Adjusted / एडजस्ट",
+        "Pending / बाकी",
+    ]
+    totals_styled = [
         [
+            {"text": pname, "tone": "bold"},
+            {"text": str(stats["count"])},
+            {"text": ui.format_inr(stats["taken"]), "tone": "out"},
+            {"text": ui.format_inr(stats["returned"]), "tone": "in"},
+            {"text": ui.format_inr(stats["adjusted"])},
             {
-                "Person / व्यक्ति": pname,
-                "Entries / एंट्री": stats["count"],
-                "Taken / ली गई": ui.format_inr(stats["taken"]),
-                "Returned / वापस": ui.format_inr(stats["returned"]),
-                "Adjusted / एडजस्ट": ui.format_inr(stats["adjusted"]),
-                "Pending / बाकी": ui.format_inr(stats["pending"]),
-            }
-            for pname, stats in sorted_totals
+                "text": ui.format_inr(stats["pending"]),
+                "tone": "out" if stats["pending"] > 0 else "in",
+            },
         ]
+        for pname, stats in sorted_totals
+    ]
+    ui.render_styled_table(
+        headers=totals_headers,
+        rows=totals_styled,
+        totals_row=[
+            {"text": f"Grand Total ({len(entries)} entries)"},
+            {"text": str(len(entries))},
+            {"text": ui.format_inr(grand_taken)},
+            {"text": ui.format_inr(grand_returned)},
+            {"text": ui.format_inr(grand_adjusted)},
+            {"text": ui.format_inr(grand_pending)},
+        ],
     )
-    st.dataframe(totals_df, width="stretch", hide_index=True)
 
     st.subheader("Entries with Status / सभी निकासी एंट्री")
     entries_df = pd.DataFrame(
@@ -450,7 +482,11 @@ def main() -> None:
             for e in entries
         ]
     )
-    st.dataframe(entries_df, width="stretch", hide_index=True)
+    st.dataframe(
+        ui.style_dataframe(entries_df, status_col="Status / स्थिति"),
+        width="stretch",
+        hide_index=True,
+    )
 
     export_totals_df = pd.DataFrame(
         [

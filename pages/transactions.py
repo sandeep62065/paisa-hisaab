@@ -203,6 +203,7 @@ def _render_edit_delete_section(
             key=f"edit_{selected_id}_remarks",
         )
 
+        ui.mark_next_button("save")
         if st.button(
             "Update Entry / एंट्री अपडेट करें",
             type="primary",
@@ -251,6 +252,7 @@ def _render_edit_delete_section(
             "Yes, I want to permanently delete this entry / हाँ, इस एंट्री को हमेशा के लिए हटाएँ",
             key=f"del_confirm_{selected_id}",
         )
+        ui.mark_next_button("delete")
         if st.button(
             "Delete Permanently / हमेशा के लिए हटाएँ",
             type="primary",
@@ -274,7 +276,12 @@ def main() -> None:
         st.stop()
     _init_filter_defaults()
 
-    st.title("Transactions / सभी एंट्री")
+    ui.render_page_header(
+        title="Transactions / सभी एंट्री",
+        subtitle="Filter, inspect, edit, delete & export entries | सभी एंट्री देखें और बदलें",
+        icon="📒",
+        group="entry",
+    )
 
     try:
         ui.render_missing_person_warning()
@@ -363,6 +370,7 @@ def main() -> None:
         with s_col2:
             st.write("")
             st.write("")
+            ui.mark_next_button("clear")
             st.button(
                 "Reset Filters / रीसेट",
                 on_click=_reset_filters_callback,
@@ -409,7 +417,11 @@ def main() -> None:
             for r in rows
         ]
     )
-    st.dataframe(display_df, width="stretch", hide_index=True)
+    st.dataframe(
+        ui.style_dataframe(display_df, direction_col="In / Out"),
+        width="stretch",
+        hide_index=True,
+    )
 
     # Totals at the bottom
     total_in = sum(
@@ -423,10 +435,17 @@ def main() -> None:
     net = total_in - total_out
 
     st.write("**Totals (Filtered) / कुल हिसाब**")
-    t_col1, t_col2, t_col3 = st.columns(3)
-    t_col1.metric("Total In / कुल आया", ui.format_inr(total_in))
-    t_col2.metric("Total Out / कुल गया", ui.format_inr(total_out))
-    t_col3.metric("Net / कुल नेट (In - Out)", ui.format_inr(net))
+    ui.render_kpi_cards(
+        [
+            {"label": "Total In / कुल आया", "value": ui.format_inr(total_in), "tone": "in"},
+            {"label": "Total Out / कुल गया", "value": ui.format_inr(total_out), "tone": "out"},
+            {
+                "label": "Net / कुल नेट (In - Out)",
+                "value": ui.format_inr(net),
+                "tone": "teal" if net >= 0 else "out",
+            },
+        ]
+    )
 
     # Export to Excel
     export_df = pd.DataFrame(

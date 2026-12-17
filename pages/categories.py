@@ -29,8 +29,12 @@ def main() -> None:
         st.stop()
     _apply_pending_resets()
 
-    st.title("Categories / श्रेणियाँ")
-    st.caption("Add or manage categories for In and Out entries / आया और गया की श्रेणियाँ संभालें")
+    ui.render_page_header(
+        title="Categories / श्रेणियाँ",
+        subtitle="Add or manage categories for In and Out entries | आया और गया की श्रेणियाँ संभालें",
+        icon="🏷️",
+        group="master",
+    )
 
     # Add New Category
     with st.container(border=True):
@@ -54,6 +58,7 @@ def main() -> None:
                 key="cat_new_dir",
             )
 
+        ui.mark_next_button("save")
         if st.button("Add Category / श्रेणी जोड़ें", type="primary", width="stretch"):
             try:
                 created = db.create_category(name=new_name, direction_type=new_dir)
@@ -93,7 +98,11 @@ def main() -> None:
             for c in categories
         ]
     )
-    st.dataframe(df, width="stretch", hide_index=True)
+    st.dataframe(
+        ui.style_dataframe(df, direction_col="Direction / प्रकार", status_col="Status / स्थिति"),
+        width="stretch",
+        hide_index=True,
+    )
 
     st.divider()
     st.subheader("Edit or Deactivate Category / श्रेणी बदलें या निष्क्रिय करें")
@@ -153,6 +162,7 @@ def main() -> None:
 
     b_col1, b_col2 = st.columns(2)
     with b_col1:
+        ui.mark_next_button("save")
         if st.button(
             "Save Changes / बदलाव सेव करें",
             type="primary",

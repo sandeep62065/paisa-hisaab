@@ -75,14 +75,19 @@ def _render_person_detail(
 
     person_summary = summary_map.get(selected_pid)
     if person_summary:
-        p_col1, p_col2 = st.columns(2)
-        p_col1.metric(
-            "Lena Hai / लेना है",
-            _format_khata_balance(person_summary["lena_hai"], "Lena"),
-        )
-        p_col2.metric(
-            "Dena Hai / देना है",
-            _format_khata_balance(person_summary["dena_hai"], "Dena"),
+        ui.render_kpi_cards(
+            [
+                {
+                    "label": "Lena Hai / लेना है",
+                    "value": _format_khata_balance(person_summary["lena_hai"], "Lena"),
+                    "tone": "in" if person_summary["lena_hai"] >= 0 else "warning",
+                },
+                {
+                    "label": "Dena Hai / देना है",
+                    "value": _format_khata_balance(person_summary["dena_hai"], "Dena"),
+                    "tone": "out" if person_summary["dena_hai"] >= 0 else "warning",
+                },
+            ]
         )
 
     ledger_rows, purana_rows = db.build_person_khata_ledger(
@@ -113,7 +118,11 @@ def _render_person_detail(
                 for r in ledger_rows
             ]
         )
-        st.dataframe(display_df, width="stretch", hide_index=True)
+        st.dataframe(
+            ui.style_dataframe(display_df, direction_col="In / Out"),
+            width="stretch",
+            hide_index=True,
+        )
 
         export_history_df = pd.DataFrame(
             [
@@ -180,7 +189,11 @@ def _render_person_detail(
                 for p in purana_rows
             ]
         )
-        st.dataframe(purana_df, width="stretch", hide_index=True)
+        st.dataframe(
+            ui.style_dataframe(purana_df, direction_col="In / Out"),
+            width="stretch",
+            hide_index=True,
+        )
 
 
 def _render_opening_balances_tab(
@@ -250,6 +263,7 @@ def _render_opening_balances_tab(
             key="kh_ob_remarks",
         )
 
+        ui.mark_next_button("save")
         if st.button(
             "Save Opening Balance / सेव करें",
             type="primary",
@@ -364,6 +378,7 @@ def _render_opening_balances_tab(
             key=f"ob_edit_{selected_ob_id}_remarks",
         )
 
+        ui.mark_next_button("save")
         if st.button(
             "Update Opening Balance / अपडेट करें",
             type="primary",
@@ -399,6 +414,7 @@ def _render_opening_balances_tab(
             "Yes, delete this opening balance / हाँ, इसे हटाएँ",
             key=f"ob_del_confirm_{selected_ob_id}",
         )
+        ui.mark_next_button("delete")
         if st.button(
             "Delete Permanently / हमेशा के लिए हटाएँ",
             type="primary",
@@ -419,8 +435,12 @@ def main() -> None:
         st.stop()
     _apply_pending_resets()
 
-    st.title("Khata / उधार खाता")
-    st.caption("Advance & Udhaar Ledger (Lena Hai and Dena Hai shown separately)")
+    ui.render_page_header(
+        title="Khata / उधार खाता",
+        subtitle="Advance & Udhaar Ledger (Lena Hai and Dena Hai shown separately)",
+        icon="📖",
+        group="khata_nikasi",
+    )
 
     try:
         ui.render_missing_person_warning(
@@ -456,9 +476,20 @@ def main() -> None:
         extra_returned_count = sum(1 for r in summary_rows if r["lena_hai"] < 0)
         extra_paid_count = sum(1 for r in summary_rows if r["dena_hai"] < 0)
 
-        g1, g2 = st.columns(2)
-        g1.metric("Grand Total Lena Hai / कुल लेना है", ui.format_inr(total_lena_pending))
-        g2.metric("Grand Total Dena Hai / कुल देना है", ui.format_inr(total_dena_pending))
+        ui.render_kpi_cards(
+            [
+                {
+                    "label": "Grand Total Lena Hai / कुल लेना है",
+                    "value": ui.format_inr(total_lena_pending),
+                    "tone": "in",
+                },
+                {
+                    "label": "Grand Total Dena Hai / कुल देना है",
+                    "value": ui.format_inr(total_dena_pending),
+                    "tone": "out",
+                },
+            ]
+        )
 
         if extra_returned_count or extra_paid_count:
             st.warning(
@@ -481,23 +512,51 @@ def main() -> None:
         if not visible_rows:
             st.info("No Khata balances to show for this filter. / कोई बाकी हिसाब नहीं है।")
         else:
-            summary_df = pd.DataFrame(
+            headers = [
+                "Person / व्यक्ति",
+                "Type / प्रकार",
+                "Lena Hai / लेना है",
+                "Dena Hai / देना है",
+                "Opening Lena",
+                "Advance (Net)",
+                "Udhaar Diya (Net)",
+                "Opening Dena",
+                "Udhaar Liya (Net)",
+            ]
+            styled_rows = [
                 [
+                    {"text": r["person_name"], "tone": "bold"},
+                    {"text": r["person_type"]},
                     {
-                        "Person / व्यक्ति": r["person_name"],
-                        "Type / प्रकार": r["person_type"],
-                        "Lena Hai / लेना है": _format_khata_balance(r["lena_hai"], "Lena"),
-                        "Dena Hai / देना है": _format_khata_balance(r["dena_hai"], "Dena"),
-                        "Opening Lena": ui.format_inr(r["opening_lena"]),
-                        "Advance (Net)": ui.format_inr(r["advance_diya"] - r["advance_wapas"]),
-                        "Udhaar Diya (Net)": ui.format_inr(r["udhaar_diya"] - r["udhaar_wapas"]),
-                        "Opening Dena": ui.format_inr(r["opening_dena"]),
-                        "Udhaar Liya (Net)": ui.format_inr(r["udhaar_liya"] - r["udhaar_chukaya"]),
-                    }
-                    for r in visible_rows
+                        "text": _format_khata_balance(r["lena_hai"], "Lena"),
+                        "tone": "in" if r["lena_hai"] > 0 else ("out" if r["lena_hai"] < 0 else ""),
+                    },
+                    {
+                        "text": _format_khata_balance(r["dena_hai"], "Dena"),
+                        "tone": "out" if r["dena_hai"] != 0 else "",
+                    },
+                    {"text": ui.format_inr(r["opening_lena"])},
+                    {"text": ui.format_inr(r["advance_diya"] - r["advance_wapas"])},
+                    {"text": ui.format_inr(r["udhaar_diya"] - r["udhaar_wapas"])},
+                    {"text": ui.format_inr(r["opening_dena"])},
+                    {"text": ui.format_inr(r["udhaar_liya"] - r["udhaar_chukaya"])},
                 ]
-            )
-            st.dataframe(summary_df, width="stretch", hide_index=True)
+                for r in visible_rows
+            ]
+            vis_lena = sum((r["lena_hai"] for r in visible_rows if r["lena_hai"] > 0), Decimal("0.00"))
+            vis_dena = sum((r["dena_hai"] for r in visible_rows if r["dena_hai"] > 0), Decimal("0.00"))
+            totals_row = [
+                {"text": f"Total ({len(visible_rows)})"},
+                {"text": ""},
+                {"text": ui.format_inr(vis_lena)},
+                {"text": ui.format_inr(vis_dena)},
+                {"text": ""},
+                {"text": ""},
+                {"text": ""},
+                {"text": ""},
+                {"text": ""},
+            ]
+            ui.render_styled_table(headers=headers, rows=styled_rows, totals_row=totals_row)
 
         _render_person_detail(
             people=people,

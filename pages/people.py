@@ -31,8 +31,12 @@ def main() -> None:
         st.stop()
     _apply_pending_resets()
 
-    st.title("People / लोग")
-    st.caption("Manage Staff, Family, Party, Friends & Others / स्टाफ, परिवार, पार्टी आदि जोड़ें")
+    ui.render_page_header(
+        title="People / लोग",
+        subtitle="Manage Staff, Family, Party, Friends & Others | स्टाफ, परिवार, पार्टी आदि जोड़ें",
+        icon="👥",
+        group="master",
+    )
 
     # Add New Person
     with st.container(border=True):
@@ -57,6 +61,7 @@ def main() -> None:
                 key="ppl_new_type",
             )
 
+        ui.mark_next_button("save")
         if st.button("Add Person / जोड़ें", type="primary", width="stretch"):
             try:
                 created = db.create_person(
@@ -98,7 +103,11 @@ def main() -> None:
             for p in people
         ]
     )
-    st.dataframe(df, width="stretch", hide_index=True)
+    st.dataframe(
+        ui.style_dataframe(df, status_col="Status / स्थिति"),
+        width="stretch",
+        hide_index=True,
+    )
 
     st.divider()
     st.subheader("Edit or Deactivate Person / नाम बदलें या निष्क्रिय करें")
@@ -153,6 +162,7 @@ def main() -> None:
 
     b_col1, b_col2 = st.columns(2)
     with b_col1:
+        ui.mark_next_button("save")
         if st.button(
             "Save Changes / बदलाव सेव करें",
             type="primary",

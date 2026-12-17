@@ -122,7 +122,12 @@ _TABLE_COLUMNS: dict[str, list[str]] = {
 def main() -> None:
     if not ui.require_auth():
         st.stop()
-    st.title("Backup / बैकअप")
+    ui.render_page_header(
+        title="Backup / बैकअप",
+        subtitle="Download complete Excel or JSON backup of all tables | पूरा बैकअप डाउनलोड करें",
+        icon="💾",
+        group="import_backup",
+    )
 
     st.warning(
         "**Important Weekly Backup Reminder / जरूरी सलाह:**\n\n"

@@ -74,7 +74,11 @@ def _render_import_history() -> None:
             for b in batches
         ]
     )
-    st.dataframe(hist_df, width="stretch", hide_index=True)
+    st.dataframe(
+        ui.style_dataframe(hist_df, status_col="Status / स्थिति"),
+        width="stretch",
+        hide_index=True,
+    )
 
     active_batches = [b for b in batches if b.get("status") == "Imported"]
     if not active_batches:
@@ -102,6 +106,7 @@ def _render_import_history() -> None:
         f"हाँ, इस इम्पोर्ट की सभी एंट्री हटाएँ",
         key=f"imp_undo_confirm_{selected_batch_id}",
     )
+    ui.mark_next_button("delete")
     if st.button(
         "Undo this import / यह इम्पोर्ट वापस लें",
         type="secondary",
@@ -124,8 +129,12 @@ def main() -> None:
         st.stop()
     _apply_pending_resets()
 
-    st.title("Import / इम्पोर्ट")
-    st.caption("Bulk import entries from Excel (.xlsx) or CSV (.csv) with preview and undo")
+    ui.render_page_header(
+        title="Import / इम्पोर्ट",
+        subtitle="Bulk import entries from Excel (.xlsx) or CSV (.csv) with preview and undo",
+        icon="📥",
+        group="import_backup",
+    )
 
     st.info(
         "**Note / ध्यान दें:** This import adds daily money transactions (`ph_transactions`) only. "
@@ -216,16 +225,17 @@ def main() -> None:
         )
 
         st.subheader("Step 1: Preview / पूर्वावलोकन (Nothing saved yet)")
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Total Rows / कुल", analysis["total_count"])
-        m2.metric("OK / सही", analysis["ok_count"])
-        m3.metric("Errors / गलती", analysis["error_count"])
-        m4.metric("Possible Duplicates / डुप्लीकेट", analysis["duplicate_count"])
-
-        t1, t2, t3 = st.columns(3)
-        t1.metric("Will Import / इम्पोर्ट होंगी", len(will_import_rows))
-        t2.metric("Import Total In / कुल आया", ui.format_inr(will_import_in))
-        t3.metric("Import Total Out / कुल गया", ui.format_inr(will_import_out))
+        ui.render_kpi_cards(
+            [
+                {"label": "Total Rows / कुल", "value": str(analysis["total_count"]), "tone": "blue"},
+                {"label": "OK / सही", "value": str(analysis["ok_count"]), "tone": "in"},
+                {"label": "Errors / गलती", "value": str(analysis["error_count"]), "tone": "out" if analysis["error_count"] > 0 else "teal"},
+                {"label": "Possible Duplicates / डुप्लीकेट", "value": str(analysis["duplicate_count"]), "tone": "warning"},
+                {"label": "Will Import / इम्पोर्ट होंगी", "value": str(len(will_import_rows)), "tone": "teal"},
+                {"label": "Import Total In / कुल आया", "value": ui.format_inr(will_import_in), "tone": "in"},
+                {"label": "Import Total Out / कुल गया", "value": ui.format_inr(will_import_out), "tone": "out"},
+            ]
+        )
 
         if analysis["new_people"]:
             st.info(
@@ -274,7 +284,11 @@ def main() -> None:
                 for r in rows
             ]
         )
-        st.dataframe(preview_df, width="stretch", hide_index=True)
+        st.dataframe(
+            ui.style_dataframe(preview_df, direction_col="In / Out", status_col="Status"),
+            width="stretch",
+            hide_index=True,
+        )
 
         if analysis["error_count"] > 0:
             err_bytes = importer.build_error_rows_excel(rows)
@@ -293,6 +307,7 @@ def main() -> None:
             key="imp_backup_confirmed",
         )
 
+        ui.mark_next_button("save")
         if st.button(
             f"Import {len(will_import_rows)} row(s) / {len(will_import_rows)} एंट्री इम्पोर्ट करें",
             type="primary",

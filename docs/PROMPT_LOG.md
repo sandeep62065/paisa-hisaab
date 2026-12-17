@@ -117,3 +117,14 @@
 - App-level lock handling across Quick Entry, Transactions edit/delete, Transfers, Counter Nikasi settle/undo, Import (preview `ERROR` + undo block), and Wallets, naming the date, exact text `"Day is closed, reopen it on the Day Close page"`, and `st.page_link` to `pages/day_close.py`.
 - Backup (Excel + JSON): include `ph_day_closes` and `ph_day_close_log`.
 - Add pytest tests for calculation, rules, stale re-check, reopen warning, all write-path locks, and import preview/undo blocks; commit `"Step 6 day close"` and tag `step6-day-close` locally (do not push); show only changed/added `step6.sql` parts, <=30-line Verification Report, and manual test plan.
+
+---
+
+## Step 7 UI polish
+- Re-read `docs/PROMPT_LOG.md` and all `docs/CHECKLIST_*.md`, re-run tests, verify clean git, tag `before-ui`; show short plan and wait for OK.
+- Strict constraints: DO NOT change any business logic, calculations, database tables, SQL, saved data, page names, button labels, `db.py`, or `importer.py`. Keep Hindi + English labels, mobile friendly, pre-widget resets, no secrets in `.streamlit/config.toml`, Indian Rupee formatting, and zero external CDN/font links.
+- Centralized palette in `ui.py` (`PALETTE` + CSS `:root` variables): `#1E3A8A` deep blue, `#0D9488` teal, `#3B82F6` bright blue, `#F97316` orange, `#7C3AED` purple, `#FACC15` yellow, `#16A34A` In green, `#DC2626` Out red; light teal-to-blue gradient page background with white rounded panels.
+- Grouped gradient sidebar (`app.py`: Entry, Khata & Nikasi, Wallets & Transfer, Day Close, Import & Backup, Master Data) with white text, highlighted active page, and Logout at the bottom.
+- Gradient header banners per page group, colored KPI cards (soft shadow + colored left border), wallet-type colored cards (red when negative), colored Quick Entry In/Out toggle & large buttons, semantic button colors (Save green, Delete red, Export orange, Clear grey outline), tinted form/tab/expander headers, centered Login hero card, and responsive mobile rules.
+- Safety & performance: escape all user/DB text with `html.escape` (`ui.esc`) before any `unsafe_allow_html`; use `ui.render_styled_table` only for read-only summary tables `< 200` rows (auto-fallback to `st.dataframe`); keep `st.dataframe` (with lightweight `Styler` on `< 200` rows) for Transactions, Khata ledger, Wallet statements, Import preview, History tables, and action-selection tables.
+- Add pytest test for HTML/XSS escaping (`<script>alert(1)</script>`, `<b>x</b>`), `< 200` fallback, palette & zero external links; confirm `db.py` & `importer.py` untouched via `git diff --stat`; update `docs/CHECKLIST_UI.md`, commit `"UI polish"`, tag `step7-ui` locally (do not push), and output <=20-line plain-text Verification Report.

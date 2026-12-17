@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 
 import pandas as pd
 import streamlit as st
@@ -67,37 +68,71 @@ def _apply_pending_resets() -> None:
 
 
 def render_today_summary() -> None:
-    """Display today's live Total In, Total Out, and Net metrics."""
+    """Display today's live Total In, Total Out, and Net metrics as colored KPI cards."""
     today = db.get_ist_today()
     summary = db.fetch_today_summary(today)
     st.caption(f"Today's Summary / आज का हिसाब ({ui.format_date_indian(today)})")
-    col1, col2, col3 = st.columns(3)
-    col1.metric("Today In / आज आया", ui.format_inr(summary["total_in"]))
-    col2.metric("Today Out / आज गया", ui.format_inr(summary["total_out"]))
-    col3.metric("Net / आज नेट (In - Out)", ui.format_inr(summary["net"]))
+    net_val = Decimal(str(summary["net"])) if summary["net"] is not None else Decimal("0.00")
+    net_tone = "teal" if net_val >= 0 else "out"
+    ui.render_kpi_cards(
+        [
+            {
+                "label": "Today In / आज आया",
+                "value": ui.format_inr(summary["total_in"]),
+                "tone": "in",
+            },
+            {
+                "label": "Today Out / आज गया",
+                "value": ui.format_inr(summary["total_out"]),
+                "tone": "out",
+            },
+            {
+                "label": "Net / आज नेट (In - Out)",
+                "value": ui.format_inr(summary["net"]),
+                "tone": net_tone,
+            },
+        ]
+    )
 
 
 def render_recent_entries() -> None:
-    """Display the last 5 recently saved entries so mistakes are easy to spot."""
+    """Display the last 5 recently saved entries in a clean, HTML-escaped summary table."""
     st.subheader("Last 5 Entries / पिछली 5 एंट्री")
     recent = db.fetch_recent_transactions(limit=5)
     if not recent:
         st.info("No entries yet. Add your first entry above! / अभी कोई एंट्री नहीं है।")
         return
 
-    table_rows = [
-        {
-            "Date / तारीख": ui.format_date_indian(r.get("txn_date")),
-            "In / Out": "In (आया)" if r.get("direction") == "In" else "Out (गया)",
-            "Amount / रकम": ui.format_inr(r.get("amount")),
-            "Category / श्रेणी": r.get("category_name", ""),
-            "Person / व्यक्ति": r.get("person_name", "") or "-",
-            "Wallet / वॉलेट": r.get("account_name") or r.get("payment_mode", "Cash"),
-            "Purpose / विवरण": r.get("purpose") or "-",
-        }
-        for r in recent
+    headers = [
+        "Date / तारीख",
+        "In / Out",
+        "Amount / रकम",
+        "Category / श्रेणी",
+        "Person / व्यक्ति",
+        "Wallet / वॉलेट",
+        "Purpose / विवरण",
     ]
-    st.dataframe(pd.DataFrame(table_rows), width="stretch", hide_index=True)
+    styled_rows = []
+    for r in recent:
+        is_in = r.get("direction") == "In"
+        styled_rows.append(
+            [
+                {"text": ui.format_date_indian(r.get("txn_date"))},
+                {
+                    "text": "In (आया)" if is_in else "Out (गया)",
+                    "tone": "in" if is_in else "out",
+                },
+                {
+                    "text": ui.format_inr(r.get("amount")),
+                    "tone": "in" if is_in else "out",
+                },
+                {"text": r.get("category_name", "")},
+                {"text": r.get("person_name", "") or "-"},
+                {"text": r.get("account_name") or r.get("payment_mode", "Cash")},
+                {"text": r.get("purpose") or "-"},
+            ]
+        )
+    ui.render_styled_table(headers=headers, rows=styled_rows)
 
 
 def main() -> None:
@@ -105,7 +140,12 @@ def main() -> None:
         st.stop()
     _apply_pending_resets()
 
-    st.title("Quick Entry / तेज़ एंट्री")
+    ui.render_page_header(
+        title="Quick Entry / तेज़ एंट्री",
+        subtitle="Fast daily In / Out cashbook entry | रोज़ाना आया-गया की तेज़ एंट्री",
+        icon="⚡",
+        group="entry",
+    )
 
     try:
         render_today_summary()
@@ -120,6 +160,7 @@ def main() -> None:
     st.write("**Select Type / प्रकार चुनें**")
     dir_col1, dir_col2 = st.columns(2)
     with dir_col1:
+        ui.mark_next_button("in-active" if current_dir == "In" else "in-idle")
         st.button(
             "In (आया) — Money Received",
             key="qe_btn_in",
@@ -129,6 +170,7 @@ def main() -> None:
             args=("In",),
         )
     with dir_col2:
+        ui.mark_next_button("out-active" if current_dir == "Out" else "out-idle")
         st.button(
             "Out (गया) — Money Paid / Spent",
             key="qe_btn_out",
@@ -282,12 +324,14 @@ def main() -> None:
     st.write("")
     btn_col1, btn_col2 = st.columns(2)
     with btn_col1:
+        ui.mark_next_button("save")
         save_clicked = st.button(
             "Save / सेव करें",
             type="secondary",
             width="stretch",
         )
     with btn_col2:
+        ui.mark_next_button("save")
         save_next_clicked = st.button(
             "Save & Add Next / सेव + अगली एंट्री",
             type="primary",
