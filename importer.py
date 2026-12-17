@@ -184,8 +184,8 @@ def build_import_template_bytes(
     )
 
     inst_rows: list[dict[str, str]] = [
-        {"Section / भाग": "Dropdowns / ड्रॉपडाउन", "Details / जानकारी": "Click any cell in In/Out, Category, Person, or Wallet on the 'Entries' sheet to pick from the dropdown list."},
-        {"Section / भाग": "Date Formats / तारीख", "Details / जानकारी": "dd-mm-yyyy (e.g. 16-12-2026), dd/mm/yyyy, yyyy-mm-dd, or Excel Date cell. Future dates are not allowed."},
+        {"Section / भाग": "Dropdowns / ड्रॉपडाउन", "Details / जानकारी": "Click any cell in Date, In/Out, Category, Person, or Wallet on the 'Entries' sheet to pick from the dropdown list."},
+        {"Section / भाग": "Date Formats / तारीख", "Details / जानकारी": "Pick from the Date dropdown (last 90 days) or type dd-mm-yyyy / dd/mm/yyyy / yyyy-mm-dd. Tip: Leave Date blank on consecutive rows of the same date if 'Fill blank dates from above row' is ticked!"},
         {"Section / भाग": "In / Out", "Details / जानकारी": "In, Out, आया, or गया (case-insensitive)."},
         {"Section / भाग": "Max Rows / अधिकतम एंट्री", "Details / जानकारी": f"Maximum {MAX_IMPORT_ROWS} rows per file (.xlsx or .csv)."},
         {"Section / भाग": "Person Required / व्यक्ति जरूरी", "Details / जानकारी": "Required for all Advance, Udhaar, and Counter Nikasi entries."},
@@ -239,11 +239,32 @@ def build_import_template_bytes(
     for idx, val in enumerate(wallet_names, start=2):
         ws_lists.cell(row=idx, column=3, value=val)
 
+    today_ist = db.get_ist_today()
+    recent_dates = [
+        (today_ist - timedelta(days=offset)).strftime("%d-%m-%Y")
+        for offset in range(90)
+    ]
+
     ws_lists.cell(row=1, column=4, value="People")
     for idx, val in enumerate(people_names, start=2):
         ws_lists.cell(row=idx, column=4, value=val)
 
+    ws_lists.cell(row=1, column=5, value="Dates")
+    for idx, val in enumerate(recent_dates, start=2):
+        ws_lists.cell(row=idx, column=5, value=val)
+
     max_row = MAX_IMPORT_ROWS + 1
+
+    dv_date = DataValidation(
+        type="list",
+        formula1=f"='_Lists'!$E$2:$E${1 + len(recent_dates)}",
+        allow_blank=True,
+        errorStyle="information",
+        promptTitle="Select or Type Date",
+        prompt="Pick a recent date (last 90 days) or type dd-mm-yyyy.",
+    )
+    ws_entries.add_data_validation(dv_date)
+    dv_date.add(f"A2:A{max_row}")
 
     dv_dir = DataValidation(
         type="list",
@@ -390,6 +411,7 @@ def analyze_import_rows(
     accounts: list[dict[str, Any]],
     existing_transactions: list[dict[str, Any]],
     auto_create_people: bool = False,
+    fill_blank_dates: bool = False,
     today_ist: date | None = None,
 ) -> dict[str, Any]:
     """Validate every row, detect duplicates & wallet opening-date warnings without saving."""
@@ -421,6 +443,7 @@ def analyze_import_rows(
     error_count = 0
     duplicate_count = 0
     before_opening_count = 0
+    last_valid_date: date | None = None
 
     for idx, raw in df.iterrows():
         row_num = int(idx) + 2  # Excel row number assuming row 1 header
@@ -436,10 +459,16 @@ def analyze_import_rows(
         remarks_clean = normalize_name(raw.get("Remarks")) or None
 
         parsed_date: date | None = None
-        try:
-            parsed_date = parse_import_date(raw_date, today_ist=today_ist)
-        except ValueError as exc:
-            errors.append(str(exc))
+        date_carried_forward = False
+        if fill_blank_dates and not _raw_cell_text(raw_date, is_date=True) and last_valid_date is not None:
+            parsed_date = last_valid_date
+            date_carried_forward = True
+        else:
+            try:
+                parsed_date = parse_import_date(raw_date, today_ist=today_ist)
+                last_valid_date = parsed_date
+            except ValueError as exc:
+                errors.append(str(exc))
 
         parsed_dir: str | None = None
         try:

@@ -22,6 +22,7 @@ def _apply_pending_resets() -> None:
             "imp_flash_summary"
         )
 
+    st.session_state.setdefault("imp_fill_blank_dates", True)
     st.session_state.setdefault("imp_auto_create_people", False)
     st.session_state.setdefault("imp_include_dupes", False)
     st.session_state.setdefault("imp_backup_confirmed", False)
@@ -165,13 +166,18 @@ def main() -> None:
         key="imp_uploader",
     )
 
-    opt_col1, opt_col2 = st.columns(2)
+    opt_col1, opt_col2, opt_col3 = st.columns(3)
     with opt_col1:
+        fill_blank_dates = st.checkbox(
+            "Fill blank dates from above row / खाली तारीख में ऊपर वाली तारीख लें",
+            key="imp_fill_blank_dates",
+        )
+    with opt_col2:
         auto_create_people = st.checkbox(
             "Create missing people automatically (as type 'Other') / नए लोग अपने आप जोड़ें",
             key="imp_auto_create_people",
         )
-    with opt_col2:
+    with opt_col3:
         include_dupes = st.checkbox(
             "Import possible duplicates anyway / संभावित डुप्लीकेट भी इम्पोर्ट करें",
             key="imp_include_dupes",
@@ -188,6 +194,7 @@ def main() -> None:
                 accounts=all_accounts,
                 existing_transactions=existing_txns,
                 auto_create_people=auto_create_people,
+                fill_blank_dates=fill_blank_dates,
             )
         except Exception as exc:
             ui.show_friendly_error(exc, "Could not read or validate file")

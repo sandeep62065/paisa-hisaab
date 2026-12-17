@@ -884,21 +884,40 @@ def test_import_parsing_and_validation() -> None:
     people = [{"id": "p1", "name": "Ramesh Kumar", "person_type": "Staff", "is_active": True}]
     accounts = _sample_accounts()
 
-    # Template Excel generation includes Entries, Instructions, hidden _Lists, and dropdowns
+    # Template Excel generation includes Entries, Instructions, hidden _Lists, and 5 dropdowns
     tpl_bytes = importer.build_import_template_bytes(cats, accounts, people)
     wb = openpyxl.load_workbook(io.BytesIO(tpl_bytes))
     assert wb.sheetnames == ["Entries", "Instructions", "_Lists"]
     assert wb["_Lists"].sheet_state == "hidden"
+    assert wb["_Lists"]["E1"].value == "Dates"
+    assert wb["_Lists"]["E91"].value is not None  # 90 recent dates
     dvs = wb["Entries"].data_validations.dataValidation
-    assert len(dvs) == 4
+    assert len(dvs) == 5
     dv_formulas = {dv.formula1 for dv in dvs}
-    assert any("'$A$2:$A$5'" in f or "$A$2:$A$5" in f for f in dv_formulas)
+    assert any("$A$2:$A$5" in f for f in dv_formulas)
     assert any("$B$2:$B$4" in f for f in dv_formulas)
     assert any("$C$2:$C$5" in f for f in dv_formulas)
     assert any("$D$2:$D$2" in f for f in dv_formulas)
+    assert any("$E$2:$E$91" in f for f in dv_formulas)
     # Also verify load_uploaded_dataframe reads 'Entries' cleanly even with _Lists present
     loaded_tpl = importer.load_uploaded_dataframe("template.xlsx", tpl_bytes)
     assert len(loaded_tpl) == 2
+
+    # Blank date carry-forward test (fill_blank_dates=True)
+    df_blank_dates = pd.DataFrame(
+        [
+            {"Date": "", "In/Out": "In", "Amount": 100, "Category": "Business / व्यापार", "Person": "", "Wallet": "", "Purpose": "Row 1 blank -> ERROR", "Remarks": ""},
+            {"Date": "15-12-2026", "In/Out": "In", "Amount": 200, "Category": "Business / व्यापार", "Person": "", "Wallet": "", "Purpose": "Row 2 valid", "Remarks": ""},
+            {"Date": "", "In/Out": "Out", "Amount": 50, "Category": "Ghar Kharch / घर खर्च", "Person": "", "Wallet": "", "Purpose": "Row 3 inherits 15-12-2026", "Remarks": ""},
+        ]
+    )
+    res_fill = importer.analyze_import_rows(
+        df_blank_dates, cats, people, accounts, existing_transactions=[], fill_blank_dates=True, today_ist=today
+    )
+    assert res_fill["rows"][0]["status"] == "ERROR"
+    assert res_fill["rows"][1]["txn_date"] == date(2026, 12, 15)
+    assert res_fill["rows"][2]["status"] == "OK"
+    assert res_fill["rows"][2]["txn_date"] == date(2026, 12, 15)
 
     # Case & extra-space name matching + every validation rule
     df = pd.DataFrame(
