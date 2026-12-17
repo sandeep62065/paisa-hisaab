@@ -14,3 +14,10 @@
 - [x] **DONE** — Money meanings (`In` green, `Out` red, `Pending` orange/amber, `Difference = 0` green) consistent across every theme; Dark theme widget CSS overrides added.
 - [x] **DONE** — Pytest tests added & passing for theme schema completeness, `DEFAULT_THEME`, chooser behavior, all 11 pages × 5 themes rendering, and XSS escaping under all 5 themes.
 - [x] **DONE** — Local commit `"Theme chooser"` with tag `step7b-themes` (not pushed to GitHub).
+
+## Step 7c — Style Chooser
+- [x] **DONE** — `ui.py` defines `DEFAULT_STYLE = "Modern Cards"` and 5 complete named styles in `STYLES`: `Modern Cards`, `Bahi-Khata`, `Compact Pro`, `Soft Glass`, `Big Touch`.
+- [x] **DONE** — `Style / रूप` selectbox alongside `Theme / थीम` in collapsed sidebar expander, plus on-page top-right `🎨 Look / रूप` popover, `?style=default` / `?theme=default` query reset, and `initial_sidebar_state="expanded"` when `Big Touch` is active.
+- [x] **DONE** — `st.navigation(..., position="top")` active for `Big Touch` (Streamlit `1.68.0`), grouped sidebar for all other styles; `db.py` & `importer.py` untouched.
+- [x] **DONE** — Pytest tests added & passing for style keys, `DEFAULT_STYLE`, selectors, query resets, mid-session sidebar <-> `Big Touch` persistence, all 11 pages × 5 styles + 2 Dark combinations rendering, and XSS escaping under every style.
+- [x] **DONE** — Local commit `"Style chooser"` with tag `step7c-styles` (not pushed to GitHub).

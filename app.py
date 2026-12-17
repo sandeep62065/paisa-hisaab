@@ -10,8 +10,14 @@ st.set_page_config(
     page_title="Paisa Hisaab / पैसा हिसाब",
     page_icon="📒",
     layout="wide",
-    initial_sidebar_state="auto",
+    initial_sidebar_state=(
+        "expanded"
+        if st.session_state.get("ui_style") == "Big Touch"
+        else "auto"
+    ),
 )
+
+ui.apply_query_param_resets()
 
 if not st.session_state.get("auth_logged_in"):
     ui.apply_base_styles()
@@ -107,16 +113,16 @@ pages = {
     ],
 }
 
-pg = st.navigation(pages)
-
 with st.sidebar:
     st.divider()
-    ui.render_theme_chooser()
+    ui.render_look_choosers()
     st.button(
         "Logout / लॉगआउट",
         on_click=ui.logout_callback,
         width="stretch",
     )
 
+nav_pos = ui.get_active_style()["nav_position"]
+pg = st.navigation(pages, position=nav_pos)
 ui.apply_base_styles()
 pg.run()

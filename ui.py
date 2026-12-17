@@ -348,6 +348,155 @@ THEMES: dict[str, dict[str, Any]] = {
     },
 }
 
+# ---------------------------------------------------------------------------
+# STYLES — Change DEFAULT_STYLE below to make another style the default!
+# To remove BOTH Theme & Style choosers later: remove `ui.render_look_choosers()`
+# from app.py and set `show_look_control=False` in `render_page_header` in ui.py.
+# ---------------------------------------------------------------------------
+DEFAULT_STYLE: str = "Modern Cards"
+
+REQUIRED_STYLE_KEYS: tuple[str, ...] = (
+    "font_family",
+    "heading_font_family",
+    "number_font_family",
+    "base_font_size",
+    "heading_scale",
+    "heading_style",
+    "radius_panel",
+    "radius_card",
+    "radius_button",
+    "radius_input",
+    "card_mode",
+    "header_mode",
+    "container_padding",
+    "block_gap",
+    "table_mode",
+    "table_cell_pad",
+    "table_font_size",
+    "button_height",
+    "button_font_size",
+    "toggle_height",
+    "nav_position",
+)
+
+STYLES: dict[str, dict[str, Any]] = {
+    "Modern Cards": {
+        "font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "heading_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "number_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "base_font_size": "15px",
+        "heading_scale": "1.45rem",
+        "heading_style": "modern",
+        "radius_panel": "18px",
+        "radius_card": "12px",
+        "radius_button": "10px",
+        "radius_input": "8px",
+        "card_mode": "shadow",
+        "header_mode": "gradient-banner",
+        "container_padding": "1.4rem 1.75rem 2.5rem",
+        "block_gap": "0.9rem",
+        "table_mode": "zebra",
+        "table_cell_pad": "9px 12px",
+        "table_font_size": "0.92rem",
+        "button_height": "46px",
+        "button_font_size": "0.98rem",
+        "toggle_height": "56px",
+        "nav_position": "sidebar",
+    },
+    "Bahi-Khata": {
+        "font_family": 'Georgia, Cambria, "Times New Roman", serif',
+        "heading_font_family": 'Georgia, Cambria, "Times New Roman", serif',
+        "number_font_family": 'Georgia, Cambria, "Times New Roman", serif',
+        "base_font_size": "15.5px",
+        "heading_scale": "1.42rem",
+        "heading_style": "serif-ledger",
+        "radius_panel": "3px",
+        "radius_card": "2px",
+        "radius_button": "3px",
+        "radius_input": "2px",
+        "card_mode": "double-border",
+        "header_mode": "title-strip",
+        "container_padding": "1.25rem 1.5rem 2.2rem",
+        "block_gap": "0.85rem",
+        "table_mode": "ruled",
+        "table_cell_pad": "8px 10px",
+        "table_font_size": "0.94rem",
+        "button_height": "44px",
+        "button_font_size": "0.96rem",
+        "toggle_height": "52px",
+        "nav_position": "sidebar",
+    },
+    "Compact Pro": {
+        "font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "heading_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "number_font_family": 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        "base_font_size": "13.5px",
+        "heading_scale": "1.18rem",
+        "heading_style": "compact",
+        "radius_panel": "6px",
+        "radius_card": "5px",
+        "radius_button": "5px",
+        "radius_input": "4px",
+        "card_mode": "flat-border",
+        "header_mode": "thin-bar",
+        "container_padding": "0.85rem 1.1rem 1.5rem",
+        "block_gap": "0.45rem",
+        "table_mode": "compact",
+        "table_cell_pad": "5px 8px",
+        "table_font_size": "0.83rem",
+        "button_height": "38px",
+        "button_font_size": "0.88rem",
+        "toggle_height": "44px",
+        "nav_position": "sidebar",
+    },
+    "Soft Glass": {
+        "font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "heading_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "number_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "base_font_size": "15px",
+        "heading_scale": "1.45rem",
+        "heading_style": "glass",
+        "radius_panel": "24px",
+        "radius_card": "20px",
+        "radius_button": "16px",
+        "radius_input": "12px",
+        "card_mode": "glass",
+        "header_mode": "glass-banner",
+        "container_padding": "1.5rem 1.85rem 2.5rem",
+        "block_gap": "1.0rem",
+        "table_mode": "glass",
+        "table_cell_pad": "10px 12px",
+        "table_font_size": "0.92rem",
+        "button_height": "48px",
+        "button_font_size": "0.98rem",
+        "toggle_height": "58px",
+        "nav_position": "sidebar",
+    },
+    "Big Touch": {
+        "font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "heading_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "number_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        "base_font_size": "17.5px",
+        "heading_scale": "1.6rem",
+        "heading_style": "big-touch",
+        "radius_panel": "18px",
+        "radius_card": "16px",
+        "radius_button": "14px",
+        "radius_input": "12px",
+        "card_mode": "bold-touch",
+        "header_mode": "big-banner",
+        "container_padding": "1.5rem 1.6rem 2.8rem",
+        "block_gap": "1.2rem",
+        "table_mode": "spacious",
+        "table_cell_pad": "12px 14px",
+        "table_font_size": "1.02rem",
+        "button_height": "58px",
+        "button_font_size": "1.12rem",
+        "toggle_height": "68px",
+        "nav_position": "top",
+    },
+}
+
 # Backward-compatible reference to the default palette
 _DEF = THEMES[DEFAULT_THEME]
 PALETTE: dict[str, str] = {
@@ -387,17 +536,76 @@ def get_active_theme() -> dict[str, Any]:
     return THEMES[get_active_theme_name()]
 
 
-def render_theme_chooser() -> str:
-    """Render a collapsed Theme / थीम chooser in the sidebar (session-only)."""
+def get_active_style_name() -> str:
+    """Return currently chosen session style name, falling back to DEFAULT_STYLE."""
+    chosen = st.session_state.get("ui_style", DEFAULT_STYLE)
+    return chosen if chosen in STYLES else DEFAULT_STYLE
+
+
+def get_active_style() -> dict[str, Any]:
+    """Return the active style dictionary for the current session."""
+    return STYLES[get_active_style_name()]
+
+
+def apply_query_param_resets() -> None:
+    """Support ?theme=default and ?style=default safe resets before widgets instantiate."""
+    qp = st.query_params
+    if str(qp.get("theme", "")).strip().lower() == "default":
+        st.session_state["ui_theme"] = DEFAULT_THEME
+        try:
+            del qp["theme"]
+        except Exception:
+            pass
+    if str(qp.get("style", "")).strip().lower() == "default":
+        st.session_state["ui_style"] = DEFAULT_STYLE
+        try:
+            del qp["style"]
+        except Exception:
+            pass
+
+
+def _sync_theme_from_page() -> None:
+    chosen = st.session_state.get("_page_look_theme")
+    if chosen in THEMES:
+        st.session_state["ui_theme"] = chosen
+
+
+def _sync_style_from_page() -> None:
+    chosen = st.session_state.get("_page_look_style")
+    if chosen in STYLES:
+        st.session_state["ui_style"] = chosen
+
+
+def _reset_look_defaults() -> None:
+    st.session_state["ui_theme"] = DEFAULT_THEME
+    st.session_state["ui_style"] = DEFAULT_STYLE
+
+
+def render_look_choosers() -> tuple[str, str]:
+    """Render collapsed Theme / थीम & Style / रूप selectors in sidebar (session-only)."""
     if st.session_state.get("ui_theme") not in THEMES:
         st.session_state["ui_theme"] = DEFAULT_THEME
-    with st.expander("Theme / थीम", expanded=False):
-        chosen = st.selectbox(
-            "Choose Look / रंग चुनें",
+    if st.session_state.get("ui_style") not in STYLES:
+        st.session_state["ui_style"] = DEFAULT_STYLE
+    with st.expander("Theme / थीम & Style / रूप", expanded=False):
+        chosen_theme = st.selectbox(
+            "Theme / थीम",
             options=list(THEMES.keys()),
             key="ui_theme",
         )
-    return chosen
+        chosen_style = st.selectbox(
+            "Style / रूप",
+            options=list(STYLES.keys()),
+            key="ui_style",
+        )
+        st.caption("Session preview only. Reset anytime with ?style=default&theme=default")
+    return chosen_theme, chosen_style
+
+
+def render_theme_chooser() -> str:
+    """Backward-compatible helper returning chosen theme."""
+    chosen_theme, _ = render_look_choosers()
+    return chosen_theme
 
 
 def format_inr(amount: Any) -> str:
@@ -451,8 +659,10 @@ def esc(value: Any) -> str:
 
 
 def apply_base_styles() -> None:
-    """Apply active theme palette CSS, gradients, widgets, buttons & Dark-mode overrides."""
+    """Apply combined Theme (colors) + Style (shape, density, layout) CSS."""
     t = get_active_theme()
+    s = get_active_style()
+    style_name = get_active_style_name()
     is_dark = bool(t["is_dark"])
     save_btn_text = "#052E16" if is_dark else "#FFFFFF"
     in_idle_bg = "#052E16" if is_dark else "#ECFDF5"
@@ -462,6 +672,97 @@ def apply_base_styles() -> None:
     clear_bg = "#1E293B" if is_dark else "#FFFFFF"
     clear_text = "#F8FAFC" if is_dark else "#334155"
     clear_border = "#64748B" if is_dark else "#94A3B8"
+
+    # Style-specific surface & card variations (always respecting active Theme contrast)
+    container_bg = t["container_bg"]
+    container_backdrop = ""
+    card_extra_css = "box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);"
+    table_extra_css = ""
+    bahi_paper_css = ""
+    big_touch_css = ""
+    glass_header_css = ""
+
+    if s["card_mode"] == "double-border":  # Bahi-Khata
+        if not is_dark:
+            container_bg = "#FFFDF7"
+            bahi_paper_css = """
+            .stApp {
+                background: linear-gradient(135deg, #FEF9EC 0%, #FDF4DC 100%) !important;
+            }
+            """
+        card_extra_css = (
+            f"border: 3px double {t['border_light']}; "
+            f"border-left: 5px solid {t['primary']}; "
+            "box-shadow: none;"
+        )
+    elif s["card_mode"] == "flat-border":  # Compact Pro
+        card_extra_css = "box-shadow: none;"
+    elif s["card_mode"] == "glass":  # Soft Glass
+        container_bg = "rgba(19, 28, 46, 0.78)" if is_dark else "rgba(255, 255, 255, 0.72)"
+        container_backdrop = (
+            "backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);"
+        )
+        card_extra_css = (
+            "backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); "
+            "box-shadow: 0 8px 24px rgba(15, 23, 42, 0.09);"
+        )
+        glass_header_css = (
+            "backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);"
+        )
+    elif s["card_mode"] == "bold-touch":  # Big Touch
+        card_extra_css = "box-shadow: 0 4px 16px rgba(15, 23, 42, 0.1); border-width: 2px;"
+        big_touch_css = f"""
+        .stApp input, .stApp textarea {{
+            font-size: 1.08rem !important;
+        }}
+        div[data-baseweb="input"] > div,
+        div[data-baseweb="select"] > div {{
+            min-height: 50px !important;
+        }}
+        @media (max-width: 820px) {{
+            div[data-testid="stHorizontalBlock"] {{
+                flex-direction: column !important;
+                gap: 0.75rem !important;
+            }}
+            div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
+                width: 100% !important;
+                flex: 1 1 100% !important;
+            }}
+        }}
+        """
+
+    if s["table_mode"] == "ruled":  # Bahi-Khata ruled ledger lines
+        table_header_bg = t["tint_panel"] if not is_dark else t["table_header_bg"]
+        table_header_fg = t["primary"] if not is_dark else t["table_header_text"]
+        table_extra_css = f"""
+        table.ph-table thead th {{
+            background: {table_header_bg} !important;
+            color: {table_header_fg} !important;
+            border-bottom: 2px solid {t['primary']} !important;
+        }}
+        table.ph-table tbody tr:nth-child(even) {{
+            background: transparent !important;
+        }}
+        table.ph-table td {{
+            border-top: 1px solid {t['border_light']} !important;
+            font-family: {s['number_font_family']} !important;
+            font-variant-numeric: tabular-nums;
+        }}
+        """
+    elif s["table_mode"] == "compact":
+        table_extra_css = """
+        table.ph-table thead th {
+            padding: 6px 8px !important;
+            font-size: 0.8rem !important;
+        }
+        """
+
+    kpi_card_bg = (
+        ("rgba(19, 28, 46, 0.72)" if is_dark else "rgba(255, 255, 255, 0.72)")
+        if s["card_mode"] == "glass"
+        else t["panel_bg"]
+    )
+    kpi_grid_min = "230px" if style_name == "Big Touch" else ("145px" if style_name == "Compact Pro" else "175px")
 
     dark_widget_css = ""
     if is_dark:
@@ -617,28 +918,52 @@ def apply_base_styles() -> None:
             to {{ opacity: 1; transform: translateY(0); }}
         }}
 
+        /* Top Navigation bar support (Big Touch) */
+        header[data-testid="stHeader"] {{
+            background: transparent !important;
+        }}
+        [data-testid="stTopNav"] {{
+            background: linear-gradient(90deg, {t['sidebar_start']} 0%, {t['sidebar_end']} 100%) !important;
+            border-radius: 0 0 {s['radius_panel']} {s['radius_panel']};
+            padding: 4px 10px;
+        }}
+        [data-testid="stTopNav"] * {{
+            color: {t['sidebar_text']} !important;
+            font-size: {'1.02rem' if style_name == 'Big Touch' else '0.92rem'} !important;
+        }}
+
         .stApp {{
             background: linear-gradient(135deg, var(--ph-bg-start) 0%, var(--ph-bg-end) 100%);
             color: var(--ph-text);
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            font-family: {s['font_family']};
+            font-size: {s['base_font_size']};
         }}
+        .stApp h1, .stApp h2, .stApp h3, .stApp h4 {{
+            font-family: {s['heading_font_family']};
+        }}
+        {bahi_paper_css}
 
         .block-container {{
-            background: {t['container_bg']};
-            border-radius: 18px;
-            padding: 1.4rem 1.75rem 2.5rem;
+            background: {container_bg};
+            {container_backdrop}
+            border-radius: {s['radius_panel']};
+            padding: {s['container_padding']};
             margin-top: 0.75rem;
             margin-bottom: 1.5rem;
             max-width: 1020px;
-            box-shadow: 0 6px 26px rgba(15, 23, 42, 0.08);
-            border: 1px solid var(--ph-border);
+            box-shadow: {'0 8px 30px rgba(15, 23, 42, 0.1)' if s['card_mode'] == 'glass' else '0 6px 26px rgba(15, 23, 42, 0.08)'};
+            border: {'3px double ' + t['border_light'] if s['card_mode'] == 'double-border' else '1px solid var(--ph-border)'};
             animation: phFadeIn 0.2s ease-out;
+        }}
+        div[data-testid="stVerticalBlock"] {{
+            gap: {s['block_gap']};
         }}
 
         /* Sidebar gradient & crisp white navigation */
         section[data-testid="stSidebar"] {{
             background: linear-gradient(180deg, {t['sidebar_start']} 0%, {t['sidebar_end']} 100%) !important;
             color: {t['sidebar_text']} !important;
+            font-family: {s['font_family']} !important;
         }}
         section[data-testid="stSidebar"] * {{
             color: {t['sidebar_text']} !important;
@@ -687,39 +1012,59 @@ def apply_base_styles() -> None:
             border-color: #FFFFFF !important;
         }}
 
-        /* Page gradient header banner */
+        /* Page Header variants (banner / title-strip / thin-bar / glass / big) */
         .ph-page-header {{
-            border-radius: 14px;
-            padding: 1rem 1.25rem;
-            margin-bottom: 1.1rem;
+            border-radius: {s['radius_panel']};
+            padding: {'0.55rem 0.9rem' if s['header_mode'] == 'thin-bar' else ('1.2rem 1.4rem' if s['header_mode'] == 'big-banner' else '1rem 1.25rem')};
+            margin-bottom: {s['block_gap']};
             color: #FFFFFF;
-            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.18);
+            box-shadow: {'none' if s['header_mode'] in ('thin-bar', 'title-strip') else '0 4px 16px rgba(15, 23, 42, 0.18)'};
             display: flex;
             align-items: center;
             gap: 14px;
+            {glass_header_css}
+        }}
+        .ph-page-header-strip {{
+            background: {t['tint_panel']} !important;
+            color: {t['text_dark']} !important;
+            border: 1px solid {t['border_light']};
+            border-bottom: 3px double {t['primary']};
+            box-shadow: none !important;
+        }}
+        .ph-page-header-strip .ph-page-header-icon {{
+            background: {t['primary']};
+            color: #FFFFFF !important;
+        }}
+        .ph-page-header-strip .ph-page-header-title {{
+            color: {t['primary'] if not is_dark else t['text_dark']} !important;
+            font-family: {s['heading_font_family']} !important;
+        }}
+        .ph-page-header-strip .ph-page-header-sub {{
+            color: {t['text_muted']} !important;
         }}
         .ph-page-header-icon {{
-            font-size: 2rem;
+            font-size: {'1.35rem' if s['header_mode'] == 'thin-bar' else '2rem'};
             line-height: 1;
             background: rgba(255, 255, 255, 0.18);
-            width: 52px;
-            height: 52px;
-            border-radius: 12px;
+            width: {'38px' if s['header_mode'] == 'thin-bar' else '52px'};
+            height: {'38px' if s['header_mode'] == 'thin-bar' else '52px'};
+            border-radius: {s['radius_card']};
             display: flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
         }}
         .ph-page-header-title {{
-            font-size: 1.45rem;
+            font-size: {s['heading_scale']};
+            font-family: {s['heading_font_family']} !important;
             font-weight: 700;
             margin: 0;
             color: #FFFFFF !important;
             line-height: 1.2;
         }}
         .ph-page-header-sub {{
-            font-size: 0.9rem;
-            margin: 4px 0 0 0;
+            font-size: {'0.8rem' if s['header_mode'] == 'thin-bar' else '0.9rem'};
+            margin: 3px 0 0 0;
             color: rgba(255, 255, 255, 0.92) !important;
         }}
 
@@ -727,42 +1072,44 @@ def apply_base_styles() -> None:
         div[data-testid="stForm"],
         div[data-testid="stVerticalBlockBorderWrapper"] {{
             background-color: var(--ph-tint);
-            border: 1px solid var(--ph-border);
+            border: {'3px double ' + t['border_light'] if s['card_mode'] == 'double-border' else '1px solid var(--ph-border)'};
             border-top: 4px solid var(--ph-primary);
-            border-radius: 12px;
-            padding: 0.9rem 1rem;
+            border-radius: {s['radius_card']};
+            padding: {'0.6rem 0.75rem' if style_name == 'Compact Pro' else '0.9rem 1rem'};
         }}
 
-        /* Rounded inputs */
+        /* Inputs */
         div[data-baseweb="input"] > div,
         div[data-baseweb="select"] > div,
         div[data-baseweb="base-input"] > div {{
-            border-radius: 8px !important;
+            border-radius: {s['radius_input']} !important;
         }}
 
         /* KPI & Wallet Cards */
         .ph-kpi-grid {{
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-            gap: 12px;
-            margin: 8px 0 14px 0;
+            grid-template-columns: repeat(auto-fit, minmax({kpi_grid_min}, 1fr));
+            gap: {'8px' if style_name == 'Compact Pro' else '12px'};
+            margin: 6px 0 12px 0;
         }}
         .ph-kpi-card {{
-            background: var(--ph-panel);
+            background: {kpi_card_bg};
             border: 1px solid var(--ph-border);
             border-left: 5px solid var(--ph-primary);
-            border-radius: 12px;
-            padding: 12px 14px;
-            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+            border-radius: {s['radius_card']};
+            padding: {'9px 11px' if style_name == 'Compact Pro' else '12px 14px'};
+            {card_extra_css}
         }}
         .ph-kpi-label {{
-            font-size: 0.82rem;
+            font-size: {'0.76rem' if style_name == 'Compact Pro' else '0.82rem'};
             font-weight: 600;
             color: var(--ph-muted);
             margin-bottom: 4px;
         }}
         .ph-kpi-value {{
-            font-size: 1.32rem;
+            font-size: {'1.5rem' if style_name == 'Big Touch' else ('1.15rem' if style_name == 'Compact Pro' else '1.32rem')};
+            font-family: {s['number_font_family']};
+            font-variant-numeric: tabular-nums;
             font-weight: 700;
             color: var(--ph-text);
             line-height: 1.25;
@@ -775,33 +1122,33 @@ def apply_base_styles() -> None:
 
         /* Default Streamlit metric fallback styling */
         div[data-testid="stMetric"] {{
-            background-color: var(--ph-panel);
+            background-color: {kpi_card_bg};
             border: 1px solid var(--ph-border);
             border-left: 5px solid var(--ph-primary);
-            border-radius: 12px;
+            border-radius: {s['radius_card']};
             padding: 12px 14px;
-            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+            {card_extra_css}
         }}
 
         /* Tabs & Expanders */
         div[data-baseweb="tab-list"] {{
             background: {t['tab_list_bg']};
-            border-radius: 10px;
+            border-radius: {s['radius_card']};
             padding: 4px;
             gap: 4px;
         }}
         button[data-baseweb="tab"] {{
-            border-radius: 8px !important;
+            border-radius: {s['radius_button']} !important;
             font-weight: 600 !important;
             color: var(--ph-text) !important;
-            padding: 8px 14px !important;
+            padding: {'6px 10px' if style_name == 'Compact Pro' else '8px 14px'} !important;
         }}
         button[data-baseweb="tab"][aria-selected="true"] {{
             background: {t['tab_active_bg']} !important;
             color: {t['tab_active_text']} !important;
         }}
         details[data-testid="stExpander"] {{
-            border-radius: 12px !important;
+            border-radius: {s['radius_card']} !important;
             border: 1px solid var(--ph-border) !important;
             background: var(--ph-panel) !important;
             overflow: hidden;
@@ -810,17 +1157,18 @@ def apply_base_styles() -> None:
             background: {t['expander_header_bg']} !important;
             color: {t['expander_header_text']} !important;
             font-weight: 600 !important;
-            padding: 10px 14px !important;
+            padding: {'8px 12px' if style_name == 'Compact Pro' else '10px 14px'} !important;
         }}
 
         /* Base Buttons */
         div.stButton > button,
         div.stDownloadButton > button,
-        div[data-testid="stFormSubmitButton"] > button {{
-            min-height: 46px;
-            font-size: 0.98rem;
+        div[data-testid="stFormSubmitButton"] > button,
+        div[data-testid="stPopover"] > button {{
+            min-height: {s['button_height']};
+            font-size: {s['button_font_size']};
             font-weight: 600;
-            border-radius: 10px;
+            border-radius: {s['radius_button']};
             transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
         }}
         div.stButton > button:hover:not(:disabled),
@@ -869,7 +1217,7 @@ def apply_base_styles() -> None:
             background-color: var(--ph-in) !important;
             border: 2px solid var(--ph-in) !important;
             color: {save_btn_text} !important;
-            min-height: 56px !important;
+            min-height: {s['toggle_height']} !important;
             font-size: 1.05rem !important;
         }}
         div[data-testid="stElementContainer"]:has(.ph-btn-in-idle) + div[data-testid="stElementContainer"] button,
@@ -877,7 +1225,7 @@ def apply_base_styles() -> None:
             background-color: {in_idle_bg} !important;
             border: 2px solid var(--ph-in) !important;
             color: {in_idle_text} !important;
-            min-height: 56px !important;
+            min-height: {s['toggle_height']} !important;
             font-size: 1.05rem !important;
         }}
         div[data-testid="stElementContainer"]:has(.ph-btn-out-active) + div[data-testid="stElementContainer"] button,
@@ -885,7 +1233,7 @@ def apply_base_styles() -> None:
             background-color: var(--ph-out) !important;
             border: 2px solid var(--ph-out) !important;
             color: #FFFFFF !important;
-            min-height: 56px !important;
+            min-height: {s['toggle_height']} !important;
             font-size: 1.05rem !important;
         }}
         div[data-testid="stElementContainer"]:has(.ph-btn-out-idle) + div[data-testid="stElementContainer"] button,
@@ -893,7 +1241,7 @@ def apply_base_styles() -> None:
             background-color: {out_idle_bg} !important;
             border: 2px solid var(--ph-out) !important;
             color: {out_idle_text} !important;
-            min-height: 56px !important;
+            min-height: {s['toggle_height']} !important;
             font-size: 1.05rem !important;
         }}
 
@@ -901,23 +1249,23 @@ def apply_base_styles() -> None:
         .ph-table-scroll {{
             width: 100%;
             overflow-x: auto;
-            border-radius: 12px;
-            border: 1px solid var(--ph-border);
-            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+            border-radius: {s['radius_card']};
+            border: {'2px solid ' + t['primary'] if s['table_mode'] == 'ruled' else '1px solid var(--ph-border)'};
+            box-shadow: {'none' if s['card_mode'] in ('double-border', 'flat-border') else '0 2px 10px rgba(15, 23, 42, 0.06)'};
             margin: 6px 0 14px 0;
-            background: var(--ph-panel);
+            background: {kpi_card_bg};
         }}
         table.ph-table {{
             width: 100%;
             border-collapse: collapse;
-            font-size: 0.92rem;
+            font-size: {s['table_font_size']};
             color: var(--ph-text);
         }}
         table.ph-table thead th {{
             background: {t['table_header_bg']};
             color: {t['table_header_text']};
             text-align: left;
-            padding: 10px 12px;
+            padding: {s['table_cell_pad']};
             font-weight: 700;
             white-space: nowrap;
         }}
@@ -928,10 +1276,11 @@ def apply_base_styles() -> None:
             background: {t['table_hover']};
         }}
         table.ph-table td {{
-            padding: 9px 12px;
+            padding: {s['table_cell_pad']};
             border-top: 1px solid var(--ph-border);
             vertical-align: middle;
         }}
+        {table_extra_css}
         table.ph-table tr.ph-total-row td {{
             background: {t['table_total_bg']} !important;
             font-weight: 700;
@@ -980,6 +1329,7 @@ def apply_base_styles() -> None:
         }}
 
         {dark_widget_css}
+        {big_touch_css}
 
         /* Mobile responsiveness */
         @media (max-width: 640px) {{
@@ -1033,24 +1383,86 @@ def render_page_header(
     subtitle: str = "",
     icon: str = "📒",
     group: str = "entry",
+    show_look_control: bool = True,
 ) -> None:
-    """Render a full-width gradient header banner using the active theme and safe escaping."""
+    """Render page header (banner or title-strip per active Style) + on-page Look / रूप popover."""
     t = get_active_theme()
+    s = get_active_style()
     grads = t["header_gradients"]
     c1, c2 = grads.get(group, grads["entry"])
+
+    if show_look_control:
+        try:
+            from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+            has_ctx = get_script_run_ctx() is not None
+        except Exception:
+            has_ctx = False
+
+        if has_ctx:
+            cur_theme = get_active_theme_name()
+            cur_style = get_active_style_name()
+            st.session_state["_page_look_theme"] = cur_theme
+            st.session_state["_page_look_style"] = cur_style
+
+            top_left, top_right = st.columns([4.6, 1.4], vertical_alignment="center")
+            with top_left:
+                st.caption(
+                    f"Paisa Hisaab / पैसा हिसाब  |  {cur_style} · {cur_theme}"
+                )
+            with top_right:
+                with st.popover("🎨 Look / रूप", width="stretch"):
+                    st.selectbox(
+                        "Theme / थीम",
+                        options=list(THEMES.keys()),
+                        key="_page_look_theme",
+                        on_change=_sync_theme_from_page,
+                    )
+                    st.selectbox(
+                        "Style / रूप",
+                        options=list(STYLES.keys()),
+                        key="_page_look_style",
+                        on_change=_sync_style_from_page,
+                    )
+                    st.button(
+                        "Reset Defaults / डिफ़ॉल्ट",
+                        key="_page_look_reset",
+                        on_click=_reset_look_defaults,
+                        width="stretch",
+                    )
+
     sub_html = f'<p class="ph-page-header-sub">{esc(subtitle)}</p>' if subtitle else ""
-    st.markdown(
-        f"""
-        <div class="ph-page-header" style="background: linear-gradient(135deg, {c1} 0%, {c2} 100%);">
-            <div class="ph-page-header-icon">{esc(icon)}</div>
-            <div>
-                <h1 class="ph-page-header-title">{esc(title)}</h1>
-                {sub_html}
+    if s["header_mode"] == "title-strip":
+        st.markdown(
+            f"""
+            <div class="ph-page-header ph-page-header-strip">
+                <div class="ph-page-header-icon">{esc(icon)}</div>
+                <div>
+                    <h1 class="ph-page-header-title">{esc(title)}</h1>
+                    {sub_html}
+                </div>
             </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+            """,
+            unsafe_allow_html=True,
+        )
+    else:
+        banner_bg = (
+            f"linear-gradient(135deg, {c1}E6 0%, {c2}CC 100%)"
+            if s["header_mode"] == "glass-banner"
+            else f"linear-gradient(135deg, {c1} 0%, {c2} 100%)"
+        )
+        st.markdown(
+            f"""
+            <div class="ph-page-header" style="background: {banner_bg};">
+                <div class="ph-page-header-icon">{esc(icon)}</div>
+                <div>
+                    <h1 class="ph-page-header-title">{esc(title)}</h1>
+                    {sub_html}
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
 
 def render_status_badge(label: str) -> str:

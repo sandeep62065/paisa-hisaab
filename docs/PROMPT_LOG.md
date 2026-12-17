@@ -137,3 +137,12 @@
 - Add collapsed `"Theme / थीम"` chooser at the bottom of the sidebar above Logout (`app.py`, `ui.render_theme_chooser`), stored only in `st.session_state["ui_theme"]` (session-only, no DB changes).
 - Preserve consistent money colors (`In` green, `Out` red, `Pending` orange/amber, `Difference = 0` green), strong contrast, Dark theme CSS overrides for native Streamlit widgets, zero external CDN/fonts, `html.escape` (`ui.esc`) on all user text, and keep `db.py` and `importer.py` unchanged.
 - Add pytest tests for all 5 themes' variables, `DEFAULT_THEME == "Teal Blue"`, selector existence, rendering all 11 pages under every theme, and XSS escaping under every theme; update `docs/CHECKLIST_UI.md`, commit `"Theme chooser"`, tag `step7b-themes` locally (do not push), and provide <=15-line Verification Report + Dark widget checklist + `git diff --stat`.
+
+---
+
+## Step 7c Styles
+- Run existing tests, confirm git clean, tag `before-styles`; check Streamlit version & `st.navigation(position="top")` support, show short plan, wait for OK.
+- Add `DEFAULT_STYLE = "Modern Cards"` and `STYLES` dictionary in `ui.py` with 5 independent layout styles: `"Modern Cards"`, `"Bahi-Khata"`, `"Compact Pro"`, `"Soft Glass"`, and `"Big Touch"`.
+- Add `"Style / रूप"` selector next to `"Theme / थीम"` inside the collapsed sidebar expander (`ui.render_look_choosers`) plus an on-page top-right `"🎨 Look / रूप"` popover (`ui.render_page_header`), `?style=default` & `?theme=default` URL resets (`ui.apply_query_param_resets`), and `initial_sidebar_state="expanded"` when `Big Touch` is active (`app.py`).
+- Use `st.navigation(..., position="top")` for `"Big Touch"` only (verified supported in Streamlit `1.68.0`), keeping grouped sidebar navigation for all other styles, with `db.py` and `importer.py` untouched.
+- Add pytest tests for all style keys, `DEFAULT_STYLE == "Modern Cards"`, selectors, `?style=default`/`?theme=default` reset, mid-session sidebar <-> `Big Touch` switching preserving login/page/inputs, rendering all 11 pages across all 5 styles + 2 (`Bahi-Khata`/`Big Touch` + `Dark`) combinations, and XSS escaping; update `docs/CHECKLIST_UI.md`, commit `"Style chooser"`, tag `step7c-styles` locally (do not push), and provide <=15-line Verification Report + `git diff --stat`.
