@@ -13,9 +13,9 @@ st.set_page_config(
     initial_sidebar_state="auto",
 )
 
-ui.apply_base_styles()
-
 if not st.session_state.get("auth_logged_in"):
+    ui.apply_base_styles()
+
     def _login_page() -> None:
         ui.require_auth()
 
@@ -111,10 +111,12 @@ pg = st.navigation(pages)
 
 with st.sidebar:
     st.divider()
+    ui.render_theme_chooser()
     st.button(
         "Logout / लॉगआउट",
         on_click=ui.logout_callback,
         width="stretch",
     )
 
+ui.apply_base_styles()
 pg.run()

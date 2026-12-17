@@ -128,3 +128,12 @@
 - Gradient header banners per page group, colored KPI cards (soft shadow + colored left border), wallet-type colored cards (red when negative), colored Quick Entry In/Out toggle & large buttons, semantic button colors (Save green, Delete red, Export orange, Clear grey outline), tinted form/tab/expander headers, centered Login hero card, and responsive mobile rules.
 - Safety & performance: escape all user/DB text with `html.escape` (`ui.esc`) before any `unsafe_allow_html`; use `ui.render_styled_table` only for read-only summary tables `< 200` rows (auto-fallback to `st.dataframe`); keep `st.dataframe` (with lightweight `Styler` on `< 200` rows) for Transactions, Khata ledger, Wallet statements, Import preview, History tables, and action-selection tables.
 - Add pytest test for HTML/XSS escaping (`<script>alert(1)</script>`, `<b>x</b>`), `< 200` fallback, palette & zero external links; confirm `db.py` & `importer.py` untouched via `git diff --stat`; update `docs/CHECKLIST_UI.md`, commit `"UI polish"`, tag `step7-ui` locally (do not push), and output <=20-line plain-text Verification Report.
+
+---
+
+## Step 7b Themes
+- Run existing tests, confirm git clean, tag `before-themes`; show short plan and wait for OK.
+- Extend `ui.py` with `DEFAULT_THEME = "Teal Blue"` and 5 complete named themes in `THEMES`: `"Teal Blue"` (default), `"Saffron Maroon"`, `"Green Gold"`, `"Dark"`, and `"Clean Slate"`.
+- Add collapsed `"Theme / थीम"` chooser at the bottom of the sidebar above Logout (`app.py`, `ui.render_theme_chooser`), stored only in `st.session_state["ui_theme"]` (session-only, no DB changes).
+- Preserve consistent money colors (`In` green, `Out` red, `Pending` orange/amber, `Difference = 0` green), strong contrast, Dark theme CSS overrides for native Streamlit widgets, zero external CDN/fonts, `html.escape` (`ui.esc`) on all user text, and keep `db.py` and `importer.py` unchanged.
+- Add pytest tests for all 5 themes' variables, `DEFAULT_THEME == "Teal Blue"`, selector existence, rendering all 11 pages under every theme, and XSS escaping under every theme; update `docs/CHECKLIST_UI.md`, commit `"Theme chooser"`, tag `step7b-themes` locally (do not push), and provide <=15-line Verification Report + Dark widget checklist + `git diff --stat`.

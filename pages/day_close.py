@@ -66,7 +66,7 @@ def _render_closed_day_panel(
     badge = ui.render_status_badge("Closed")
     st.markdown(
         f'<div style="margin-bottom:8px;">{badge} '
-        f'<span style="font-weight:700;color:#0F172A;">{ui.esc(ui.format_date_indian(chosen_date))}</span></div>',
+        f'<span style="font-weight:700;color:var(--ph-text);">{ui.esc(ui.format_date_indian(chosen_date))}</span></div>',
         unsafe_allow_html=True,
     )
     st.success(
@@ -81,7 +81,7 @@ def _render_closed_day_panel(
             {"label": "Opening Cash / ओपनिंग", "value": ui.format_inr(existing_close.get("opening_cash")), "tone": "blue"},
             {"label": "Expected Cash / संभावित नकद", "value": ui.format_inr(existing_close.get("expected_cash")), "tone": "teal"},
             {"label": "Actual Counted / गिना नकद", "value": ui.format_inr(existing_close.get("actual_cash")), "tone": "in"},
-            {"label": "Difference / अंतर", "value": ui.format_inr(diff_dec), "tone": "teal" if diff_dec == 0 else "out"},
+            {"label": "Difference / अंतर", "value": ui.format_inr(diff_dec), "tone": "in" if diff_dec == 0 else "out"},
         ]
     )
     ui.render_kpi_cards(
@@ -385,7 +385,7 @@ def _render_history_and_logs(
                 {
                     "label": "Total Difference (Filtered) / कुल अंतर",
                     "value": f"{diff_prefix}{ui.format_inr(abs(total_diff))}",
-                    "tone": "teal" if total_diff == 0 else "out",
+                    "tone": "in" if total_diff == 0 else "out",
                 },
             ]
         )

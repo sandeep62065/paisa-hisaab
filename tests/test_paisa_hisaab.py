@@ -15,6 +15,7 @@ from unittest.mock import patch
 import openpyxl
 import pandas as pd
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
@@ -1908,3 +1909,255 @@ def test_ui_xss_escaping_and_styled_table_rules() -> None:
         ui.render_styled_table(headers=["Name", "Purpose", "Status"], rows=big_rows)
         assert len(captured_dfs) == 1
         assert len(captured_dfs[0]) == 200
+
+
+def test_theme_definitions_and_chooser() -> None:
+    # 1. Default theme is Teal Blue and all 5 named themes exist with complete variables
+    assert ui.DEFAULT_THEME == "Teal Blue"
+    expected_names = ["Teal Blue", "Saffron Maroon", "Green Gold", "Dark", "Clean Slate"]
+    assert list(ui.THEMES.keys()) == expected_names
+
+    required_groups = {"entry", "khata_nikasi", "wallets_transfer", "day_close", "import_backup", "master"}
+    required_badges = {"pending", "partly settled", "settled", "closed", "reopened", "error"}
+
+    for name, theme in ui.THEMES.items():
+        missing = set(ui.REQUIRED_THEME_KEYS) - set(theme.keys())
+        assert not missing, f"Theme '{name}' missing keys: {missing}"
+        assert set(theme["header_gradients"].keys()) == required_groups
+        assert required_badges.issubset(set(theme["badges"].keys()))
+        assert theme["in_green"]
+        assert theme["out_red"]
+
+        # Zero external CDN or Google Fonts links in generated CSS
+        rendered_css: list[str] = []
+        with (
+            patch.object(st, "session_state", {"ui_theme": name}),
+            patch("streamlit.markdown", side_effect=lambda s, **kw: rendered_css.append(str(s))),
+        ):
+            ui.apply_base_styles()
+            css_lower = "\n".join(rendered_css).lower()
+            assert "fonts.googleapis" not in css_lower
+            assert "http://" not in css_lower
+            assert "https://" not in css_lower
+            assert theme["primary"].lower() in css_lower
+            if name == "Dark":
+                assert "dark theme readability overrides" in css_lower
+
+    # 2. App renders Theme / थीम chooser in sidebar and switches theme in session_state only
+    at_app = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=15)
+    at_app.session_state["auth_logged_in"] = True
+    fake_summary = {"total_in": Decimal("0.00"), "total_out": Decimal("0.00"), "net": Decimal("0.00")}
+    with (
+        patch("db.fetch_today_summary", return_value=fake_summary),
+        patch("db.fetch_categories", return_value=[{"id": "c1", "name": "Business / व्यापार", "direction_type": "Both", "is_active": True}]),
+        patch("db.fetch_people", return_value=[]),
+        patch("db.fetch_accounts", return_value=_sample_accounts()),
+        patch("db.fetch_recent_transactions", return_value=[]),
+    ):
+        at_app.run()
+        assert not at_app.exception
+        theme_sb = at_app.sidebar.selectbox(key="ui_theme")
+        assert theme_sb.value == "Teal Blue"
+        assert list(theme_sb.options) == expected_names
+        assert any("Theme / थीम" in ex.label for ex in at_app.sidebar.expander)
+
+        # Verify interactive theme switching via AppTest.from_string
+        at_sw = AppTest.from_string("import ui\nui.render_theme_chooser()\nui.apply_base_styles()\n", default_timeout=10)
+        at_sw.run()
+        assert not at_sw.exception
+        assert at_sw.selectbox(key="ui_theme").value == "Teal Blue"
+        at_sw.selectbox(key="ui_theme").set_value("Dark").run()
+        assert not at_sw.exception
+        assert at_sw.selectbox(key="ui_theme").value == "Dark"
+        rendered_after = "\n".join(m.value for m in at_sw.markdown).lower()
+        assert ui.THEMES["Dark"]["bg_start"].lower() in rendered_after
+        assert "dark theme readability overrides" in rendered_after
+
+    # 3. app.py applies chosen session_state theme on render
+    at_dark = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=15)
+    at_dark.session_state["auth_logged_in"] = True
+    at_dark.session_state["ui_theme"] = "Dark"
+    with (
+        patch("db.fetch_today_summary", return_value=fake_summary),
+        patch("db.fetch_categories", return_value=[{"id": "c1", "name": "Business / व्यापार", "direction_type": "Both", "is_active": True}]),
+        patch("db.fetch_people", return_value=[]),
+        patch("db.fetch_accounts", return_value=_sample_accounts()),
+        patch("db.fetch_recent_transactions", return_value=[]),
+    ):
+        at_dark.run()
+        assert not at_dark.exception
+        assert at_dark.sidebar.selectbox(key="ui_theme").value == "Dark"
+        assert ui.THEMES["Dark"]["bg_start"].lower() in "\n".join(m.value for m in at_dark.markdown).lower()
+
+
+def test_all_pages_render_and_xss_under_every_theme() -> None:
+    fake_cats = [
+        {"id": "c1", "name": "Business / व्यापार", "direction_type": "Both", "is_active": True},
+        {"id": "c2", "name": db.CAT_PURANA_HISAAB, "direction_type": "Both", "is_active": True},
+        {"id": "c3", "name": db.CAT_COUNTER_NIKASI, "direction_type": "Out", "is_active": True},
+    ]
+    fake_people = [
+        {"id": "p1", "name": "Ramesh", "mobile": "9999999999", "person_type": "Staff", "is_active": True}
+    ]
+    fake_accounts = _sample_accounts()
+    xss_script = "<script>alert(1)</script>"
+    xss_bold = "<b>x</b>"
+    fake_txns = [
+        {
+            "id": "tx1",
+            "txn_date": date.today().isoformat(),
+            "direction": "Out",
+            "amount": 2500.0,
+            "category_id": "c3",
+            "category_name": db.CAT_COUNTER_NIKASI,
+            "person_id": "p1",
+            "person_name": xss_script,
+            "account_id": "a_cash",
+            "account_name": "Cash / नकद",
+            "payment_mode": "Cash",
+            "purpose": xss_bold,
+            "remarks": f"{xss_script} {xss_bold}",
+            "created_at": "2026-12-16T00:00:00Z",
+        }
+    ]
+    fake_obs = [
+        {
+            "id": "ob1",
+            "person_id": "p1",
+            "person_name": xss_script,
+            "kind": "Lena",
+            "amount": 1000.0,
+            "as_of": "2026-12-01",
+            "remarks": xss_bold,
+            "created_at": "2026-12-01T00:00:00Z",
+        }
+    ]
+    fake_transfers = [
+        {
+            "id": "tr1",
+            "transfer_date": "2026-12-16",
+            "from_account_id": "a_bank",
+            "to_account_id": "a_cash",
+            "from_account_name": "Bank / बैंक",
+            "to_account_name": "Cash / नकद",
+            "amount": 1000.0,
+            "remarks": "ATM",
+            "created_at": "2026-12-16T00:00:00Z",
+        }
+    ]
+    backup_tables = {
+        "ph_transactions": fake_txns,
+        "ph_categories": fake_cats,
+        "ph_people": fake_people,
+        "ph_opening_balances": fake_obs,
+        "ph_accounts": fake_accounts,
+        "ph_transfers": fake_transfers,
+        "ph_import_batches": [],
+        "ph_nikasi_settlements": [],
+        "ph_day_closes": [],
+        "ph_day_close_log": [],
+    }
+    fake_summary = {"total_in": Decimal("100.00"), "total_out": Decimal("50.00"), "net": Decimal("50.00")}
+
+    page_specs = [
+        (
+            "pages/quick_entry.py",
+            [
+                patch("db.fetch_today_summary", return_value=fake_summary),
+                patch("db.fetch_categories", return_value=fake_cats),
+                patch("db.fetch_people", return_value=fake_people),
+                patch("db.fetch_accounts", return_value=fake_accounts),
+                patch("db.fetch_recent_transactions", return_value=fake_txns),
+            ],
+        ),
+        (
+            "pages/transactions.py",
+            [
+                patch("db.fetch_entries_missing_person", return_value=[]),
+                patch("db.fetch_categories", return_value=fake_cats),
+                patch("db.fetch_people", return_value=fake_people),
+                patch("db.fetch_accounts", return_value=fake_accounts),
+                patch("db.fetch_transactions", return_value=fake_txns),
+                patch("db.get_transaction_nikasi_lock_reason", return_value=None),
+                patch("db.get_closed_dates", return_value=set()),
+            ],
+        ),
+        (
+            "pages/khata.py",
+            [
+                patch("db.fetch_entries_missing_person", return_value=[]),
+                patch("db.fetch_people", return_value=[{"id": "p1", "name": xss_script, "mobile": "999", "person_type": "Staff", "is_active": True}]),
+                patch("db.fetch_opening_balances", return_value=fake_obs),
+                patch("db.fetch_transactions", return_value=fake_txns),
+            ],
+        ),
+        (
+            "pages/counter_nikasi.py",
+            [
+                patch("db.fetch_entries_missing_person", return_value=[]),
+                patch("db.fetch_people", return_value=fake_people),
+                patch("db.fetch_accounts", return_value=fake_accounts),
+                patch("db.fetch_counter_nikasi_entries", return_value=fake_txns),
+                patch("db.fetch_nikasi_settlements", return_value=[]),
+            ],
+        ),
+        (
+            "pages/wallets.py",
+            [
+                patch("db.fetch_accounts", return_value=fake_accounts),
+                patch("db.fetch_transactions", return_value=fake_txns),
+                patch("db.fetch_transfers", return_value=fake_transfers),
+                patch("db.wallet_has_entries", return_value=True),
+                patch("db.fetch_day_closes", return_value=[]),
+            ],
+        ),
+        (
+            "pages/transfer.py",
+            [
+                patch("db.fetch_accounts", return_value=fake_accounts),
+                patch("db.fetch_transfers", return_value=fake_transfers),
+                patch("db.get_closed_dates", return_value=set()),
+            ],
+        ),
+        (
+            "pages/day_close.py",
+            [
+                patch("db.fetch_accounts", return_value=fake_accounts),
+                patch("db.fetch_day_closes", return_value=[]),
+                patch("db.fetch_transactions", return_value=fake_txns),
+                patch("db.fetch_transfers", return_value=fake_transfers),
+                patch("db.fetch_day_close_logs", return_value=[]),
+            ],
+        ),
+        (
+            "pages/import_data.py",
+            [
+                patch("db.fetch_categories", return_value=fake_cats),
+                patch("db.fetch_people", return_value=fake_people),
+                patch("db.fetch_accounts", return_value=fake_accounts),
+                patch("db.fetch_import_batches", return_value=[]),
+            ],
+        ),
+        ("pages/people.py", [patch("db.fetch_people", return_value=fake_people)]),
+        ("pages/categories.py", [patch("db.fetch_categories", return_value=fake_cats)]),
+        ("pages/backup.py", [patch("db.fetch_all_tables_for_backup", return_value=backup_tables)]),
+    ]
+
+    for theme_name in ui.THEMES:
+        for page_file, patches in page_specs:
+            at = AppTest.from_file(str(PROJECT_DIR / page_file), default_timeout=10)
+            at.session_state["auth_logged_in"] = True
+            at.session_state["ui_theme"] = theme_name
+            with ExitStack() as stack:
+                for p in patches:
+                    stack.enter_context(p)
+                at.run()
+            assert not at.exception, f"[{theme_name}] Exception on {page_file}: {at.exception}"
+
+            if page_file in ("pages/quick_entry.py", "pages/khata.py", "pages/counter_nikasi.py"):
+                rendered = "\n".join(m.value for m in at.markdown)
+                assert "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered
+                assert xss_script not in rendered
+                if page_file == "pages/quick_entry.py":
+                    assert "&lt;b&gt;x&lt;/b&gt;" in rendered
+                    assert xss_bold not in rendered

@@ -1,12 +1,16 @@
-# Paisa Hisaab — UI/UX Polish Checklist (Step 7)
+# Paisa Hisaab — UI/UX & Theme Chooser Checklist (Step 7 & 7b)
 
+## Step 7 — UI/UX Color & Look Polish
 - [x] **DONE** — `db.py` and `importer.py` completely unchanged (`git diff --stat` verified zero changes).
 - [x] **DONE** — `.streamlit/config.toml`: light theme base colors updated cleanly without secrets.
-- [x] **DONE** — `ui.py`: Single centralized `PALETTE` dict & CSS `:root` variables (`#1E3A8A`, `#0D9488`, `#3B82F6`, `#F97316`, `#7C3AED`, `#FACC15`, In `#16A34A`, Out `#DC2626`) with zero external fonts or CDN links.
-- [x] **DONE** — `app.py` + `ui.py`: Deep-blue-to-teal gradient sidebar with white text, 6 grouped navigation sections, active page highlight, app branding at top, and Logout at bottom.
-- [x] **DONE** — Gradient page header banners per page group (`ui.render_page_header`), rounded white panels, tinted form top borders, colored active tabs, tinted expanders, and centered Login hero card.
-- [x] **DONE** — Quick Entry big green/red In/Out toggle, large Save/Save & Add Next buttons, Today In/Out/Net KPI cards; Wallets colored cards per wallet type (red when negative); Day Close difference colors & `Closed` lock badge.
-- [x] **DONE** — Semantic button colors (Save green, Delete red, Export/download orange, Clear grey outline) with gentle hover & mobile touch targets (`>= 46px` / single-column narrow layout).
-- [x] **DONE** — XSS safety: all DB/user/file text escaped via `ui.esc` (`html.escape(..., quote=True)`) before any `unsafe_allow_html`; tested with `<script>alert(1)</script>` and `<b>x</b>`.
-- [x] **DONE** — Functional table preservation: `ui.render_styled_table` used only on read-only `< 200`-row summary tables (`Last 5 Entries`, `Khata Summary`, `Counter Nikasi Person Totals`) with automatic fallback to `st.dataframe`; `st.dataframe` (with lightweight `ui.style_dataframe` on `< 200` rows) preserved on Transactions, Khata ledger, Wallet statements, Import preview, History & Audit Log tables.
-- [x] **DONE** — Full pytest suite (23/23) passes; local commit `"UI polish"` & tag `step7-ui` created (not pushed to GitHub).
+- [x] **DONE** — Centralized `PALETTE` & CSS variables in `ui.py` with zero external fonts or CDN links.
+- [x] **DONE** — Gradient sidebar (`app.py`) with 6 grouped sections, white text, active page highlight, branding, and Logout.
+- [x] **DONE** — Gradient page header banners per group, rounded panels, KPI cards, wallet-type cards, Day Close lock badge, semantic buttons, and mobile CSS.
+- [x] **DONE** — XSS safety (`ui.esc` / `html.escape`) and `< 200`-row `render_styled_table` limit preserving interactive `st.dataframe` tables.
+
+## Step 7b — Theme Chooser
+- [x] **DONE** — `ui.py` defines `DEFAULT_THEME = "Teal Blue"` and 5 complete named themes in `THEMES`: `Teal Blue`, `Saffron Maroon`, `Green Gold`, `Dark`, `Clean Slate`.
+- [x] **DONE** — Collapsed `Theme / थीम` selectbox in sidebar above Logout (`app.py`), stored in `st.session_state["ui_theme"]` only (no DB table/change).
+- [x] **DONE** — Money meanings (`In` green, `Out` red, `Pending` orange/amber, `Difference = 0` green) consistent across every theme; Dark theme widget CSS overrides added.
+- [x] **DONE** — Pytest tests added & passing for theme schema completeness, `DEFAULT_THEME`, chooser behavior, all 11 pages × 5 themes rendering, and XSS escaping under all 5 themes.
+- [x] **DONE** — Local commit `"Theme chooser"` with tag `step7b-themes` (not pushed to GitHub).

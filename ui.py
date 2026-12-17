@@ -20,40 +20,55 @@ MAX_LOGIN_ATTEMPTS = 5
 LOCKOUT_SECONDS = 60
 
 # ---------------------------------------------------------------------------
-# COLOR PALETTE — Change your app's colors in ONE place right here!
+# THEMES — Change DEFAULT_THEME below to make another theme the default!
+# To remove the Theme Chooser later: delete `ui.render_theme_chooser()` in app.py.
 # ---------------------------------------------------------------------------
-PALETTE: dict[str, str] = {
-    "primary_blue": "#1E3A8A",
-    "teal": "#0D9488",
-    "bright_blue": "#3B82F6",
-    "orange": "#F97316",
-    "purple": "#7C3AED",
-    "yellow": "#FACC15",
-    # Money & Status meanings (consistent everywhere)
-    "in_green": "#16A34A",
-    "out_red": "#DC2626",
-    "pending_orange": "#F97316",
-    "settled_teal": "#0D9488",
-    # Surfaces & Text
-    "bg_start": "#F0FDFA",
-    "bg_end": "#EFF6FF",
-    "panel_bg": "#FFFFFF",
-    "tint_panel": "#F8FAFC",
-    "text_dark": "#0F172A",
-    "text_muted": "#475569",
-    "border_light": "#CBD5E1",
-}
+DEFAULT_THEME: str = "Teal Blue"
 
-PAGE_GROUP_GRADIENTS: dict[str, tuple[str, str]] = {
-    "entry": ("#1E3A8A", "#0D9488"),
-    "khata_nikasi": ("#7C3AED", "#1E3A8A"),
-    "wallets_transfer": ("#0D9488", "#3B82F6"),
-    "day_close": ("#1E3A8A", "#7C3AED"),
-    "import_backup": ("#0D9488", "#1E3A8A"),
-    "master": ("#3B82F6", "#7C3AED"),
-}
+REQUIRED_THEME_KEYS: tuple[str, ...] = (
+    "is_dark",
+    "bg_start",
+    "bg_end",
+    "panel_bg",
+    "container_bg",
+    "tint_panel",
+    "text_dark",
+    "text_muted",
+    "border_light",
+    "sidebar_start",
+    "sidebar_end",
+    "sidebar_text",
+    "sidebar_section_text",
+    "sidebar_active_border",
+    "primary",
+    "accent",
+    "bright_blue",
+    "orange",
+    "purple",
+    "yellow",
+    "in_green",
+    "out_red",
+    "warning",
+    "success",
+    "table_header_bg",
+    "table_header_text",
+    "table_zebra",
+    "table_hover",
+    "table_total_bg",
+    "table_total_text",
+    "tab_list_bg",
+    "tab_active_bg",
+    "tab_active_text",
+    "expander_header_bg",
+    "expander_header_text",
+    "input_bg",
+    "input_text",
+    "input_border",
+    "header_gradients",
+    "badges",
+)
 
-_STATUS_BADGE_MAP: dict[str, tuple[str, str, str]] = {
+_LIGHT_BADGES: dict[str, tuple[str, str, str]] = {
     "pending": ("#FFF7ED", "#C2410C", "#F97316"),
     "partly settled": ("#FEF9C3", "#854D0E", "#FACC15"),
     "settled": ("#CCFBF1", "#115E59", "#0D9488"),
@@ -69,18 +84,320 @@ _STATUS_BADGE_MAP: dict[str, tuple[str, str, str]] = {
     "undone": ("#F1F5F9", "#475569", "#94A3B8"),
 }
 
-_TONE_BORDER_COLORS: dict[str, str] = {
-    "in": PALETTE["in_green"],
-    "out": PALETTE["out_red"],
-    "teal": PALETTE["teal"],
-    "warning": PALETTE["orange"],
-    "blue": PALETTE["primary_blue"],
-    "bright_blue": PALETTE["bright_blue"],
-    "purple": PALETTE["purple"],
-    "yellow": PALETTE["yellow"],
+_DARK_BADGES: dict[str, tuple[str, str, str]] = {
+    "pending": ("#451A03", "#FCD34D", "#F59E0B"),
+    "partly settled": ("#422006", "#FDE047", "#EAB308"),
+    "settled": ("#042F2E", "#5EEAD4", "#2DD4BF"),
+    "closed": ("#042F2E", "#5EEAD4", "#2DD4BF"),
+    "reopened": ("#451A03", "#FCD34D", "#F59E0B"),
+    "error": ("#450A0A", "#FCA5A5", "#F87171"),
+    "possible duplicate": ("#422006", "#FDE047", "#EAB308"),
+    "ok": ("#052E16", "#86EFAC", "#4ADE80"),
+    "changed": ("#450A0A", "#FCA5A5", "#F87171"),
+    "active": ("#052E16", "#86EFAC", "#4ADE80"),
+    "inactive": ("#1E293B", "#CBD5E1", "#64748B"),
+    "imported": ("#172554", "#93C5FD", "#60A5FA"),
+    "undone": ("#1E293B", "#CBD5E1", "#64748B"),
 }
 
+THEMES: dict[str, dict[str, Any]] = {
+    "Teal Blue": {
+        "is_dark": False,
+        "bg_start": "#F0FDFA",
+        "bg_end": "#EFF6FF",
+        "panel_bg": "#FFFFFF",
+        "container_bg": "rgba(255, 255, 255, 0.94)",
+        "tint_panel": "#F8FAFC",
+        "text_dark": "#0F172A",
+        "text_muted": "#475569",
+        "border_light": "#CBD5E1",
+        "sidebar_start": "#1E3A8A",
+        "sidebar_end": "#0D9488",
+        "sidebar_text": "#FFFFFF",
+        "sidebar_section_text": "#E0F2FE",
+        "sidebar_active_border": "#FACC15",
+        "primary": "#1E3A8A",
+        "accent": "#0D9488",
+        "bright_blue": "#3B82F6",
+        "orange": "#F97316",
+        "purple": "#7C3AED",
+        "yellow": "#FACC15",
+        "in_green": "#16A34A",
+        "out_red": "#DC2626",
+        "warning": "#F97316",
+        "success": "#0D9488",
+        "table_header_bg": "#1E3A8A",
+        "table_header_text": "#FFFFFF",
+        "table_zebra": "#F8FAFC",
+        "table_hover": "#EFF6FF",
+        "table_total_bg": "#DBEAFE",
+        "table_total_text": "#1E3A8A",
+        "tab_list_bg": "#EFF6FF",
+        "tab_active_bg": "#1E3A8A",
+        "tab_active_text": "#FFFFFF",
+        "expander_header_bg": "#EFF6FF",
+        "expander_header_text": "#1E3A8A",
+        "input_bg": "#FFFFFF",
+        "input_text": "#0F172A",
+        "input_border": "#CBD5E1",
+        "header_gradients": {
+            "entry": ("#1E3A8A", "#0D9488"),
+            "khata_nikasi": ("#7C3AED", "#1E3A8A"),
+            "wallets_transfer": ("#0D9488", "#3B82F6"),
+            "day_close": ("#1E3A8A", "#7C3AED"),
+            "import_backup": ("#0D9488", "#1E3A8A"),
+            "master": ("#3B82F6", "#7C3AED"),
+        },
+        "badges": _LIGHT_BADGES,
+    },
+    "Saffron Maroon": {
+        "is_dark": False,
+        "bg_start": "#FFF7ED",
+        "bg_end": "#FEF3C7",
+        "panel_bg": "#FFFFFF",
+        "container_bg": "rgba(255, 255, 255, 0.95)",
+        "tint_panel": "#FFFBEB",
+        "text_dark": "#291408",
+        "text_muted": "#78350F",
+        "border_light": "#FCD34D",
+        "sidebar_start": "#7F1D1D",
+        "sidebar_end": "#B45309",
+        "sidebar_text": "#FFFFFF",
+        "sidebar_section_text": "#FDE68A",
+        "sidebar_active_border": "#F59E0B",
+        "primary": "#7F1D1D",
+        "accent": "#F59E0B",
+        "bright_blue": "#D97706",
+        "orange": "#EA580C",
+        "purple": "#9333EA",
+        "yellow": "#F59E0B",
+        "in_green": "#15803D",
+        "out_red": "#DC2626",
+        "warning": "#EA580C",
+        "success": "#0D9488",
+        "table_header_bg": "#7F1D1D",
+        "table_header_text": "#FFFFFF",
+        "table_zebra": "#FFFBEB",
+        "table_hover": "#FEF3C7",
+        "table_total_bg": "#FDE68A",
+        "table_total_text": "#7F1D1D",
+        "tab_list_bg": "#FEF3C7",
+        "tab_active_bg": "#7F1D1D",
+        "tab_active_text": "#FFFFFF",
+        "expander_header_bg": "#FEF3C7",
+        "expander_header_text": "#7F1D1D",
+        "input_bg": "#FFFFFF",
+        "input_text": "#291408",
+        "input_border": "#F59E0B",
+        "header_gradients": {
+            "entry": ("#7F1D1D", "#B45309"),
+            "khata_nikasi": ("#991B1B", "#D97706"),
+            "wallets_transfer": ("#B45309", "#D97706"),
+            "day_close": ("#7F1D1D", "#9333EA"),
+            "import_backup": ("#9A3412", "#7F1D1D"),
+            "master": ("#B45309", "#7F1D1D"),
+        },
+        "badges": _LIGHT_BADGES,
+    },
+    "Green Gold": {
+        "is_dark": False,
+        "bg_start": "#FEFCE8",
+        "bg_end": "#ECFDF5",
+        "panel_bg": "#FFFFFF",
+        "container_bg": "rgba(255, 255, 255, 0.95)",
+        "tint_panel": "#F7FEE7",
+        "text_dark": "#0F291A",
+        "text_muted": "#3F6212",
+        "border_light": "#BEF264",
+        "sidebar_start": "#14532D",
+        "sidebar_end": "#0D9488",
+        "sidebar_text": "#FFFFFF",
+        "sidebar_section_text": "#FEF08A",
+        "sidebar_active_border": "#FACC15",
+        "primary": "#14532D",
+        "accent": "#CA8A04",
+        "bright_blue": "#15803D",
+        "orange": "#D97706",
+        "purple": "#0D9488",
+        "yellow": "#CA8A04",
+        "in_green": "#16A34A",
+        "out_red": "#DC2626",
+        "warning": "#D97706",
+        "success": "#0D9488",
+        "table_header_bg": "#14532D",
+        "table_header_text": "#FFFFFF",
+        "table_zebra": "#F7FEE7",
+        "table_hover": "#ECFCCB",
+        "table_total_bg": "#FEF08A",
+        "table_total_text": "#14532D",
+        "tab_list_bg": "#ECFCCB",
+        "tab_active_bg": "#14532D",
+        "tab_active_text": "#FFFFFF",
+        "expander_header_bg": "#ECFCCB",
+        "expander_header_text": "#14532D",
+        "input_bg": "#FFFFFF",
+        "input_text": "#0F291A",
+        "input_border": "#84CC16",
+        "header_gradients": {
+            "entry": ("#14532D", "#15803D"),
+            "khata_nikasi": ("#14532D", "#CA8A04"),
+            "wallets_transfer": ("#0D9488", "#14532D"),
+            "day_close": ("#166534", "#0D9488"),
+            "import_backup": ("#14532D", "#A16207"),
+            "master": ("#15803D", "#0D9488"),
+        },
+        "badges": _LIGHT_BADGES,
+    },
+    "Dark": {
+        "is_dark": True,
+        "bg_start": "#0B1220",
+        "bg_end": "#0F172A",
+        "panel_bg": "#131C2E",
+        "container_bg": "rgba(19, 28, 46, 0.97)",
+        "tint_panel": "#1A2438",
+        "text_dark": "#F1F5F9",
+        "text_muted": "#CBD5E1",
+        "border_light": "#334155",
+        "sidebar_start": "#090F1C",
+        "sidebar_end": "#0F3D3E",
+        "sidebar_text": "#F8FAFC",
+        "sidebar_section_text": "#5EEAD4",
+        "sidebar_active_border": "#F59E0B",
+        "primary": "#0D9488",
+        "accent": "#F59E0B",
+        "bright_blue": "#38BDF8",
+        "orange": "#F59E0B",
+        "purple": "#A78BFA",
+        "yellow": "#FBBF24",
+        "in_green": "#4ADE80",
+        "out_red": "#F87171",
+        "warning": "#FBBF24",
+        "success": "#2DD4BF",
+        "table_header_bg": "#1E293B",
+        "table_header_text": "#F8FAFC",
+        "table_zebra": "#182235",
+        "table_hover": "#22304A",
+        "table_total_bg": "#164E63",
+        "table_total_text": "#CCFBF1",
+        "tab_list_bg": "#1E293B",
+        "tab_active_bg": "#0D9488",
+        "tab_active_text": "#FFFFFF",
+        "expander_header_bg": "#1E293B",
+        "expander_header_text": "#F8FAFC",
+        "input_bg": "#0B1220",
+        "input_text": "#F8FAFC",
+        "input_border": "#475569",
+        "header_gradients": {
+            "entry": ("#134E4A", "#1E3A8A"),
+            "khata_nikasi": ("#4C1D95", "#1E3A8A"),
+            "wallets_transfer": ("#0F766E", "#1D4ED8"),
+            "day_close": ("#1E3A8A", "#6D28D9"),
+            "import_backup": ("#115E59", "#B45309"),
+            "master": ("#1E40AF", "#0F766E"),
+        },
+        "badges": _DARK_BADGES,
+    },
+    "Clean Slate": {
+        "is_dark": False,
+        "bg_start": "#F8FAFC",
+        "bg_end": "#F1F5F9",
+        "panel_bg": "#FFFFFF",
+        "container_bg": "#FFFFFF",
+        "tint_panel": "#F8FAFC",
+        "text_dark": "#0F172A",
+        "text_muted": "#475569",
+        "border_light": "#CBD5E1",
+        "sidebar_start": "#312E81",
+        "sidebar_end": "#4338CA",
+        "sidebar_text": "#FFFFFF",
+        "sidebar_section_text": "#C7D2FE",
+        "sidebar_active_border": "#FACC15",
+        "primary": "#4338CA",
+        "accent": "#4338CA",
+        "bright_blue": "#4338CA",
+        "orange": "#EA580C",
+        "purple": "#4338CA",
+        "yellow": "#FACC15",
+        "in_green": "#16A34A",
+        "out_red": "#DC2626",
+        "warning": "#EA580C",
+        "success": "#0D9488",
+        "table_header_bg": "#334155",
+        "table_header_text": "#FFFFFF",
+        "table_zebra": "#F8FAFC",
+        "table_hover": "#EEF2FF",
+        "table_total_bg": "#E0E7FF",
+        "table_total_text": "#312E81",
+        "tab_list_bg": "#F1F5F9",
+        "tab_active_bg": "#4338CA",
+        "tab_active_text": "#FFFFFF",
+        "expander_header_bg": "#F1F5F9",
+        "expander_header_text": "#1E293B",
+        "input_bg": "#FFFFFF",
+        "input_text": "#0F172A",
+        "input_border": "#CBD5E1",
+        "header_gradients": {
+            "entry": ("#4338CA", "#3730A3"),
+            "khata_nikasi": ("#3730A3", "#4338CA"),
+            "wallets_transfer": ("#4338CA", "#4F46E5"),
+            "day_close": ("#312E81", "#4338CA"),
+            "import_backup": ("#334155", "#4338CA"),
+            "master": ("#4338CA", "#334155"),
+        },
+        "badges": _LIGHT_BADGES,
+    },
+}
+
+# Backward-compatible reference to the default palette
+_DEF = THEMES[DEFAULT_THEME]
+PALETTE: dict[str, str] = {
+    "primary_blue": _DEF["primary"],
+    "teal": _DEF["accent"],
+    "bright_blue": _DEF["bright_blue"],
+    "orange": _DEF["orange"],
+    "purple": _DEF["purple"],
+    "yellow": _DEF["yellow"],
+    "in_green": _DEF["in_green"],
+    "out_red": _DEF["out_red"],
+    "pending_orange": _DEF["warning"],
+    "settled_teal": _DEF["success"],
+    "bg_start": _DEF["bg_start"],
+    "bg_end": _DEF["bg_end"],
+    "panel_bg": _DEF["panel_bg"],
+    "tint_panel": _DEF["tint_panel"],
+    "text_dark": _DEF["text_dark"],
+    "text_muted": _DEF["text_muted"],
+    "border_light": _DEF["border_light"],
+}
+
+PAGE_GROUP_GRADIENTS: dict[str, tuple[str, str]] = _DEF["header_gradients"]
+_STATUS_BADGE_MAP: dict[str, tuple[str, str, str]] = _DEF["badges"]
+
 STYLED_TABLE_ROW_LIMIT = 200
+
+
+def get_active_theme_name() -> str:
+    """Return currently chosen session theme name, falling back to DEFAULT_THEME."""
+    chosen = st.session_state.get("ui_theme", DEFAULT_THEME)
+    return chosen if chosen in THEMES else DEFAULT_THEME
+
+
+def get_active_theme() -> dict[str, Any]:
+    """Return the active theme dictionary for the current session."""
+    return THEMES[get_active_theme_name()]
+
+
+def render_theme_chooser() -> str:
+    """Render a collapsed Theme / थीम chooser in the sidebar (session-only)."""
+    if st.session_state.get("ui_theme") not in THEMES:
+        st.session_state["ui_theme"] = DEFAULT_THEME
+    with st.expander("Theme / थीम", expanded=False):
+        chosen = st.selectbox(
+            "Choose Look / रंग चुनें",
+            options=list(THEMES.keys()),
+            key="ui_theme",
+        )
+    return chosen
 
 
 def format_inr(amount: Any) -> str:
@@ -134,26 +451,165 @@ def esc(value: Any) -> str:
 
 
 def apply_base_styles() -> None:
-    """Apply centralized palette CSS, gradients, responsive cards, buttons & mobile layout."""
-    p = PALETTE
+    """Apply active theme palette CSS, gradients, widgets, buttons & Dark-mode overrides."""
+    t = get_active_theme()
+    is_dark = bool(t["is_dark"])
+    save_btn_text = "#052E16" if is_dark else "#FFFFFF"
+    in_idle_bg = "#052E16" if is_dark else "#ECFDF5"
+    in_idle_text = "#86EFAC" if is_dark else "#15803D"
+    out_idle_bg = "#450A0A" if is_dark else "#FEF2F2"
+    out_idle_text = "#FCA5A5" if is_dark else "#B91C1C"
+    clear_bg = "#1E293B" if is_dark else "#FFFFFF"
+    clear_text = "#F8FAFC" if is_dark else "#334155"
+    clear_border = "#64748B" if is_dark else "#94A3B8"
+
+    dark_widget_css = ""
+    if is_dark:
+        dark_widget_css = f"""
+        /* Dark theme readability overrides for native Streamlit widgets */
+        .block-container h1,
+        .block-container h2,
+        .block-container h3,
+        .block-container h4,
+        .block-container p,
+        .block-container label,
+        .block-container [data-testid="stCaptionContainer"],
+        .block-container [data-testid="stMarkdownContainer"] {{
+            color: {t['text_dark']} !important;
+        }}
+        .ph-page-header,
+        .ph-page-header * {{
+            color: #FFFFFF !important;
+        }}
+        div[data-testid="stMetricLabel"],
+        div[data-testid="stMetricLabel"] * {{
+            color: {t['text_muted']} !important;
+        }}
+        div[data-testid="stMetricValue"],
+        div[data-testid="stMetricValue"] * {{
+            color: {t['text_dark']} !important;
+        }}
+        /* Inputs, Date Input, Selectbox & Multiselect */
+        div[data-baseweb="input"] > div,
+        div[data-baseweb="base-input"] > div,
+        div[data-baseweb="select"] > div {{
+            background-color: {t['input_bg']} !important;
+            color: {t['input_text']} !important;
+            border-color: {t['input_border']} !important;
+        }}
+        div[data-baseweb="input"] input,
+        div[data-baseweb="base-input"] input,
+        div[data-baseweb="select"] input,
+        div[data-baseweb="select"] span,
+        textarea {{
+            color: {t['input_text']} !important;
+            -webkit-text-fill-color: {t['input_text']} !important;
+        }}
+        div[data-baseweb="input"] svg,
+        div[data-baseweb="select"] svg {{
+            fill: {t['text_muted']} !important;
+        }}
+        div[data-testid="stNumberInput"] button {{
+            background-color: #1E293B !important;
+            color: #F8FAFC !important;
+            border-color: #475569 !important;
+        }}
+        /* BaseWeb Popover / Selectbox Dropdown / Calendar Popup */
+        div[data-baseweb="popover"],
+        div[data-baseweb="popover"] > div,
+        div[data-baseweb="menu"],
+        ul[role="listbox"],
+        div[data-baseweb="calendar"] {{
+            background-color: #1E293B !important;
+            color: #F8FAFC !important;
+            border: 1px solid #475569 !important;
+        }}
+        ul[role="listbox"] li,
+        li[role="option"],
+        div[data-baseweb="calendar"] * {{
+            color: #F8FAFC !important;
+        }}
+        li[role="option"]:hover,
+        li[aria-selected="true"] {{
+            background-color: #0F766E !important;
+            color: #FFFFFF !important;
+        }}
+        /* Checkboxes, Radios, Expander Body, File Uploader */
+        div[data-testid="stCheckbox"] label span,
+        div[data-testid="stRadio"] label span {{
+            color: {t['text_dark']} !important;
+        }}
+        details[data-testid="stExpander"] {{
+            background-color: {t['panel_bg']} !important;
+            border-color: {t['border_light']} !important;
+        }}
+        section[data-testid="stFileUploadDropzone"] {{
+            background-color: {t['input_bg']} !important;
+            border: 1px dashed {t['input_border']} !important;
+            color: {t['text_dark']} !important;
+        }}
+        section[data-testid="stFileUploadDropzone"] * {{
+            color: {t['text_dark']} !important;
+        }}
+        section[data-testid="stFileUploadDropzone"] button {{
+            background-color: #1E293B !important;
+            color: #F8FAFC !important;
+            border: 1px solid #64748B !important;
+        }}
+        /* Alerts & Toasts */
+        div[data-testid="stAlert"] {{
+            background-color: #1E293B !important;
+            color: #F8FAFC !important;
+            border: 1px solid #475569 !important;
+        }}
+        div[data-testid="stAlert"] * {{
+            color: #F8FAFC !important;
+        }}
+        div[data-testid="stToast"] {{
+            background-color: #1E293B !important;
+            color: #F8FAFC !important;
+            border: 1px solid #475569 !important;
+        }}
+        div[data-testid="stToast"] * {{
+            color: #F8FAFC !important;
+        }}
+        /* Secondary / default buttons in main container */
+        .block-container div.stButton > button[kind="secondary"] {{
+            background-color: #1E293B !important;
+            color: #F8FAFC !important;
+            border: 1px solid #475569 !important;
+        }}
+        /* Sidebar expander for Theme Chooser inside Dark sidebar */
+        section[data-testid="stSidebar"] details[data-testid="stExpander"] {{
+            background-color: rgba(15, 23, 42, 0.75) !important;
+            border-color: rgba(255, 255, 255, 0.25) !important;
+        }}
+        section[data-testid="stSidebar"] details[data-testid="stExpander"] > summary {{
+            background-color: rgba(255, 255, 255, 0.1) !important;
+            color: #FFFFFF !important;
+        }}
+        """
+
     css = f"""
         <style>
         :root {{
-            --ph-primary: {p['primary_blue']};
-            --ph-teal: {p['teal']};
-            --ph-bright-blue: {p['bright_blue']};
-            --ph-orange: {p['orange']};
-            --ph-purple: {p['purple']};
-            --ph-yellow: {p['yellow']};
-            --ph-in: {p['in_green']};
-            --ph-out: {p['out_red']};
-            --ph-bg-start: {p['bg_start']};
-            --ph-bg-end: {p['bg_end']};
-            --ph-panel: {p['panel_bg']};
-            --ph-tint: {p['tint_panel']};
-            --ph-text: {p['text_dark']};
-            --ph-muted: {p['text_muted']};
-            --ph-border: {p['border_light']};
+            --ph-primary: {t['primary']};
+            --ph-teal: {t['accent']};
+            --ph-bright-blue: {t['bright_blue']};
+            --ph-orange: {t['orange']};
+            --ph-purple: {t['purple']};
+            --ph-yellow: {t['yellow']};
+            --ph-in: {t['in_green']};
+            --ph-out: {t['out_red']};
+            --ph-warning: {t['warning']};
+            --ph-success: {t['success']};
+            --ph-bg-start: {t['bg_start']};
+            --ph-bg-end: {t['bg_end']};
+            --ph-panel: {t['panel_bg']};
+            --ph-tint: {t['tint_panel']};
+            --ph-text: {t['text_dark']};
+            --ph-muted: {t['text_muted']};
+            --ph-border: {t['border_light']};
         }}
 
         @keyframes phFadeIn {{
@@ -168,24 +624,24 @@ def apply_base_styles() -> None:
         }}
 
         .block-container {{
-            background: rgba(255, 255, 255, 0.94);
+            background: {t['container_bg']};
             border-radius: 18px;
             padding: 1.4rem 1.75rem 2.5rem;
             margin-top: 0.75rem;
             margin-bottom: 1.5rem;
             max-width: 1020px;
-            box-shadow: 0 6px 26px rgba(15, 23, 42, 0.06);
-            border: 1px solid rgba(203, 213, 225, 0.7);
+            box-shadow: 0 6px 26px rgba(15, 23, 42, 0.08);
+            border: 1px solid var(--ph-border);
             animation: phFadeIn 0.2s ease-out;
         }}
 
         /* Sidebar gradient & crisp white navigation */
         section[data-testid="stSidebar"] {{
-            background: linear-gradient(180deg, var(--ph-primary) 0%, var(--ph-teal) 100%) !important;
-            color: #FFFFFF !important;
+            background: linear-gradient(180deg, {t['sidebar_start']} 0%, {t['sidebar_end']} 100%) !important;
+            color: {t['sidebar_text']} !important;
         }}
         section[data-testid="stSidebar"] * {{
-            color: #FFFFFF !important;
+            color: {t['sidebar_text']} !important;
         }}
         section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a {{
             border-radius: 10px;
@@ -198,16 +654,28 @@ def apply_base_styles() -> None:
         }}
         section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a[aria-current="page"] {{
             background: rgba(255, 255, 255, 0.26) !important;
-            border-left: 4px solid var(--ph-yellow);
+            border-left: 4px solid {t['sidebar_active_border']};
             font-weight: 700 !important;
         }}
         section[data-testid="stSidebar"] [data-testid="stNavSectionHeader"] {{
-            color: #E0F2FE !important;
+            color: {t['sidebar_section_text']} !important;
             font-weight: 700 !important;
             font-size: 0.78rem !important;
             text-transform: uppercase;
             letter-spacing: 0.05em;
             margin-top: 8px;
+        }}
+        section[data-testid="stSidebar"] details[data-testid="stExpander"] {{
+            background: rgba(0, 0, 0, 0.18) !important;
+            border: 1px solid rgba(255, 255, 255, 0.25) !important;
+        }}
+        section[data-testid="stSidebar"] details[data-testid="stExpander"] > summary {{
+            background: rgba(255, 255, 255, 0.12) !important;
+            color: #FFFFFF !important;
+        }}
+        section[data-testid="stSidebar"] div[data-baseweb="select"] > div {{
+            background: rgba(15, 23, 42, 0.55) !important;
+            border-color: rgba(255, 255, 255, 0.35) !important;
         }}
         section[data-testid="stSidebar"] div.stButton > button {{
             background: rgba(255, 255, 255, 0.15) !important;
@@ -225,7 +693,7 @@ def apply_base_styles() -> None:
             padding: 1rem 1.25rem;
             margin-bottom: 1.1rem;
             color: #FFFFFF;
-            box-shadow: 0 4px 16px rgba(30, 58, 138, 0.16);
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.18);
             display: flex;
             align-items: center;
             gap: 14px;
@@ -246,13 +714,13 @@ def apply_base_styles() -> None:
             font-size: 1.45rem;
             font-weight: 700;
             margin: 0;
-            color: #FFFFFF;
+            color: #FFFFFF !important;
             line-height: 1.2;
         }}
         .ph-page-header-sub {{
             font-size: 0.9rem;
             margin: 4px 0 0 0;
-            color: rgba(255, 255, 255, 0.92);
+            color: rgba(255, 255, 255, 0.92) !important;
         }}
 
         /* Rounded tinted panels for forms & containers */
@@ -260,7 +728,7 @@ def apply_base_styles() -> None:
         div[data-testid="stVerticalBlockBorderWrapper"] {{
             background-color: var(--ph-tint);
             border: 1px solid var(--ph-border);
-            border-top: 4px solid var(--ph-bright-blue);
+            border-top: 4px solid var(--ph-primary);
             border-radius: 12px;
             padding: 0.9rem 1rem;
         }}
@@ -281,11 +749,11 @@ def apply_base_styles() -> None:
         }}
         .ph-kpi-card {{
             background: var(--ph-panel);
-            border: 1px solid #E2E8F0;
+            border: 1px solid var(--ph-border);
             border-left: 5px solid var(--ph-primary);
             border-radius: 12px;
             padding: 12px 14px;
-            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
         }}
         .ph-kpi-label {{
             font-size: 0.82rem;
@@ -308,16 +776,16 @@ def apply_base_styles() -> None:
         /* Default Streamlit metric fallback styling */
         div[data-testid="stMetric"] {{
             background-color: var(--ph-panel);
-            border: 1px solid #E2E8F0;
-            border-left: 5px solid var(--ph-bright-blue);
+            border: 1px solid var(--ph-border);
+            border-left: 5px solid var(--ph-primary);
             border-radius: 12px;
             padding: 12px 14px;
-            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
         }}
 
         /* Tabs & Expanders */
         div[data-baseweb="tab-list"] {{
-            background: #EFF6FF;
+            background: {t['tab_list_bg']};
             border-radius: 10px;
             padding: 4px;
             gap: 4px;
@@ -329,18 +797,18 @@ def apply_base_styles() -> None:
             padding: 8px 14px !important;
         }}
         button[data-baseweb="tab"][aria-selected="true"] {{
-            background: var(--ph-primary) !important;
-            color: #FFFFFF !important;
+            background: {t['tab_active_bg']} !important;
+            color: {t['tab_active_text']} !important;
         }}
         details[data-testid="stExpander"] {{
             border-radius: 12px !important;
             border: 1px solid var(--ph-border) !important;
-            background: #FFFFFF !important;
+            background: var(--ph-panel) !important;
             overflow: hidden;
         }}
         details[data-testid="stExpander"] > summary {{
-            background: #EFF6FF !important;
-            color: var(--ph-primary) !important;
+            background: {t['expander_header_bg']} !important;
+            color: {t['expander_header_text']} !important;
             font-weight: 600 !important;
             padding: 10px 14px !important;
         }}
@@ -359,7 +827,7 @@ def apply_base_styles() -> None:
         div.stDownloadButton > button:hover:not(:disabled),
         div[data-testid="stFormSubmitButton"] > button:hover:not(:disabled) {{
             transform: translateY(-1px);
-            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
         }}
 
         /* Semantic Buttons via hidden marker siblings */
@@ -375,7 +843,7 @@ def apply_base_styles() -> None:
         div.element-container:has(.ph-btn-save) + div.element-container button {{
             background-color: var(--ph-in) !important;
             border-color: var(--ph-in) !important;
-            color: #FFFFFF !important;
+            color: {save_btn_text} !important;
         }}
         div[data-testid="stElementContainer"]:has(.ph-btn-delete) + div[data-testid="stElementContainer"] button,
         div.element-container:has(.ph-btn-delete) + div.element-container button {{
@@ -392,23 +860,23 @@ def apply_base_styles() -> None:
         }}
         div[data-testid="stElementContainer"]:has(.ph-btn-clear) + div[data-testid="stElementContainer"] button,
         div.element-container:has(.ph-btn-clear) + div.element-container button {{
-            background-color: #FFFFFF !important;
-            border: 2px solid #94A3B8 !important;
-            color: #334155 !important;
+            background-color: {clear_bg} !important;
+            border: 2px solid {clear_border} !important;
+            color: {clear_text} !important;
         }}
         div[data-testid="stElementContainer"]:has(.ph-btn-in-active) + div[data-testid="stElementContainer"] button,
         div.element-container:has(.ph-btn-in-active) + div.element-container button {{
             background-color: var(--ph-in) !important;
             border: 2px solid var(--ph-in) !important;
-            color: #FFFFFF !important;
+            color: {save_btn_text} !important;
             min-height: 56px !important;
             font-size: 1.05rem !important;
         }}
         div[data-testid="stElementContainer"]:has(.ph-btn-in-idle) + div[data-testid="stElementContainer"] button,
         div.element-container:has(.ph-btn-in-idle) + div.element-container button {{
-            background-color: #ECFDF5 !important;
+            background-color: {in_idle_bg} !important;
             border: 2px solid var(--ph-in) !important;
-            color: #15803D !important;
+            color: {in_idle_text} !important;
             min-height: 56px !important;
             font-size: 1.05rem !important;
         }}
@@ -422,9 +890,9 @@ def apply_base_styles() -> None:
         }}
         div[data-testid="stElementContainer"]:has(.ph-btn-out-idle) + div[data-testid="stElementContainer"] button,
         div.element-container:has(.ph-btn-out-idle) + div.element-container button {{
-            background-color: #FEF2F2 !important;
+            background-color: {out_idle_bg} !important;
             border: 2px solid var(--ph-out) !important;
-            color: #B91C1C !important;
+            color: {out_idle_text} !important;
             min-height: 56px !important;
             font-size: 1.05rem !important;
         }}
@@ -434,10 +902,10 @@ def apply_base_styles() -> None:
             width: 100%;
             overflow-x: auto;
             border-radius: 12px;
-            border: 1px solid #CBD5E1;
-            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+            border: 1px solid var(--ph-border);
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
             margin: 6px 0 14px 0;
-            background: #FFFFFF;
+            background: var(--ph-panel);
         }}
         table.ph-table {{
             width: 100%;
@@ -446,37 +914,37 @@ def apply_base_styles() -> None:
             color: var(--ph-text);
         }}
         table.ph-table thead th {{
-            background: var(--ph-primary);
-            color: #FFFFFF;
+            background: {t['table_header_bg']};
+            color: {t['table_header_text']};
             text-align: left;
             padding: 10px 12px;
             font-weight: 700;
             white-space: nowrap;
         }}
         table.ph-table tbody tr:nth-child(even) {{
-            background: #F8FAFC;
+            background: {t['table_zebra']};
         }}
         table.ph-table tbody tr:hover {{
-            background: #EFF6FF;
+            background: {t['table_hover']};
         }}
         table.ph-table td {{
             padding: 9px 12px;
-            border-top: 1px solid #E2E8F0;
+            border-top: 1px solid var(--ph-border);
             vertical-align: middle;
         }}
         table.ph-table tr.ph-total-row td {{
-            background: #DBEAFE !important;
+            background: {t['table_total_bg']} !important;
             font-weight: 700;
             border-top: 2px solid var(--ph-primary);
-            color: var(--ph-primary);
+            color: {t['table_total_text']} !important;
         }}
         .ph-amt-in {{
-            color: var(--ph-in);
+            color: var(--ph-in) !important;
             font-weight: 700;
             white-space: nowrap;
         }}
         .ph-amt-out {{
-            color: var(--ph-out);
+            color: var(--ph-out) !important;
             font-weight: 700;
             white-space: nowrap;
         }}
@@ -491,25 +959,27 @@ def apply_base_styles() -> None:
 
         /* Login Hero Card */
         .ph-login-hero {{
-            background: linear-gradient(135deg, var(--ph-primary) 0%, var(--ph-teal) 100%);
+            background: linear-gradient(135deg, {t['sidebar_start']} 0%, {t['sidebar_end']} 100%);
             color: #FFFFFF;
             border-radius: 16px;
             padding: 1.5rem 1.4rem;
             text-align: center;
             margin: 0.5rem auto 1rem auto;
             max-width: 520px;
-            box-shadow: 0 8px 24px rgba(30, 58, 138, 0.22);
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
         }}
         .ph-login-hero h1 {{
             margin: 0;
             font-size: 1.75rem;
-            color: #FFFFFF;
+            color: #FFFFFF !important;
         }}
         .ph-login-hero p {{
             margin: 6px 0 0 0;
-            color: #E0F2FE;
+            color: rgba(255, 255, 255, 0.9) !important;
             font-size: 0.92rem;
         }}
+
+        {dark_widget_css}
 
         /* Mobile responsiveness */
         @media (max-width: 640px) {{
@@ -564,8 +1034,10 @@ def render_page_header(
     icon: str = "📒",
     group: str = "entry",
 ) -> None:
-    """Render a full-width gradient header banner using safe HTML escaping."""
-    c1, c2 = PAGE_GROUP_GRADIENTS.get(group, PAGE_GROUP_GRADIENTS["entry"])
+    """Render a full-width gradient header banner using the active theme and safe escaping."""
+    t = get_active_theme()
+    grads = t["header_gradients"]
+    c1, c2 = grads.get(group, grads["entry"])
     sub_html = f'<p class="ph-page-header-sub">{esc(subtitle)}</p>' if subtitle else ""
     st.markdown(
         f"""
@@ -582,9 +1054,11 @@ def render_page_header(
 
 
 def render_status_badge(label: str) -> str:
-    """Return an HTML-escaped colored status pill for Closed, Pending, Settled, etc."""
+    """Return an HTML-escaped colored status pill styled for the active theme."""
+    t = get_active_theme()
     key = (label or "").strip().lower()
-    bg, fg, border = _STATUS_BADGE_MAP.get(key, ("#F1F5F9", "#334155", "#CBD5E1"))
+    badges = t["badges"]
+    bg, fg, border = badges.get(key, ("#F1F5F9", "#334155", "#CBD5E1"))
     return (
         f'<span class="ph-badge" style="background:{bg};color:{fg};border:1px solid {border};">'
         f"{esc(label)}</span>"
@@ -592,28 +1066,38 @@ def render_status_badge(label: str) -> str:
 
 
 def render_kpi_cards(cards: list[dict[str, Any]]) -> None:
-    """Render rounded KPI cards with soft shadow and semantic colored left border.
-
-    Each card dict supports: label, value, tone ('in'|'out'|'teal'|'warning'|'blue'|'purple'|'yellow'), subtext (optional).
-    """
+    """Render rounded KPI cards with soft shadow and active-theme colored left border."""
     if not cards:
         return
+    t = get_active_theme()
+    tone_borders = {
+        "in": t["in_green"],
+        "out": t["out_red"],
+        "teal": t["success"],
+        "warning": t["warning"],
+        "blue": t["primary"],
+        "bright_blue": t["bright_blue"],
+        "purple": t["purple"],
+        "yellow": t["yellow"],
+    }
     parts: list[str] = ['<div class="ph-kpi-grid">']
     for card in cards:
         tone = card.get("tone", "blue")
-        border_col = _TONE_BORDER_COLORS.get(tone, PALETTE["primary_blue"])
-        val_color = PALETTE["text_dark"]
+        border_col = tone_borders.get(tone, t["primary"])
+        val_color = t["text_dark"]
         if tone == "in":
-            val_color = PALETTE["in_green"]
+            val_color = t["in_green"]
         elif tone == "out":
-            val_color = PALETTE["out_red"]
+            val_color = t["out_red"]
         elif tone == "teal":
-            val_color = PALETTE["teal"]
+            val_color = t["success"]
+        elif tone == "warning":
+            val_color = t["warning"]
         sub = card.get("subtext")
         sub_html = f'<div class="ph-kpi-sub">{esc(sub)}</div>' if sub else ""
         parts.append(
-            f'<div class="ph-kpi-card" style="border-left-color:{border_col};">'
-            f'<div class="ph-kpi-label">{esc(card.get("label", ""))}</div>'
+            f'<div class="ph-kpi-card" style="background:{t["panel_bg"]};border-color:{t["border_light"]};border-left-color:{border_col};">'
+            f'<div class="ph-kpi-label" style="color:{t["text_muted"]};">{esc(card.get("label", ""))}</div>'
             f'<div class="ph-kpi-value" style="color:{val_color};">{esc(card.get("value", ""))}</div>'
             f"{sub_html}"
             "</div>"
@@ -686,26 +1170,30 @@ def style_dataframe(
     if df.empty or len(df) >= STYLED_TABLE_ROW_LIMIT:
         return df
 
+    # Note: st.dataframe uses light-base canvas grid when base="light" in config.toml,
+    # so keep crisp high-contrast light-canvas colors here regardless of Dark outer chrome.
+    light_theme = THEMES["Teal Blue"]
     styler = df.style
 
     if direction_col and direction_col in df.columns:
         def _dir_style(val: Any) -> str:
             s = str(val).strip()
             if s.startswith("In") or s == "आया":
-                return f"color: {PALETTE['in_green']}; font-weight: 700;"
+                return f"color: {light_theme['in_green']}; font-weight: 700;"
             if s.startswith("Out") or s == "गया":
-                return f"color: {PALETTE['out_red']}; font-weight: 700;"
+                return f"color: {light_theme['out_red']}; font-weight: 700;"
             return ""
         styler = styler.map(_dir_style, subset=[direction_col])
 
     if status_col and status_col in df.columns:
+        badges = _LIGHT_BADGES
         def _status_style(val: Any) -> str:
             key = str(val).strip().lower()
-            if key in _STATUS_BADGE_MAP:
-                bg, fg, _ = _STATUS_BADGE_MAP[key]
+            if key in badges:
+                bg, fg, _ = badges[key]
                 return f"background-color: {bg}; color: {fg}; font-weight: 700;"
             if "changed" in key:
-                bg, fg, _ = _STATUS_BADGE_MAP["changed"]
+                bg, fg, _ = badges["changed"]
                 return f"background-color: {bg}; color: {fg}; font-weight: 700;"
             return ""
         styler = styler.map(_status_style, subset=[status_col])
