@@ -1914,7 +1914,18 @@ def test_ui_xss_escaping_and_styled_table_rules() -> None:
 def test_theme_definitions_and_chooser() -> None:
     # 1. Default theme is Teal Blue and all 5 named themes exist with complete variables
     assert ui.DEFAULT_THEME == "Teal Blue"
-    expected_names = ["Teal Blue", "Saffron Maroon", "Green Gold", "Dark", "Clean Slate"]
+    expected_names = [
+        "Teal Blue",
+        "Saffron Maroon",
+        "Green Gold",
+        "Dark",
+        "Clean Slate",
+        "Royal Purple",
+        "Ocean Sunset",
+        "Mint Breeze",
+        "Copper Espresso",
+        "Midnight Neon",
+    ]
     assert list(ui.THEMES.keys()) == expected_names
 
     required_groups = {"entry", "khata_nikasi", "wallets_transfer", "day_close", "import_backup", "master"}
@@ -1940,7 +1951,7 @@ def test_theme_definitions_and_chooser() -> None:
             assert "http://" not in css_lower
             assert "https://" not in css_lower
             assert theme["primary"].lower() in css_lower
-            if name == "Dark":
+            if theme["is_dark"]:
                 assert "dark theme readability overrides" in css_lower
 
     # 2. App renders Theme / थीम chooser in sidebar and switches theme in session_state only
