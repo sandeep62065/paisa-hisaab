@@ -1958,7 +1958,7 @@ def test_theme_definitions_and_chooser() -> None:
             if theme["is_dark"]:
                 assert "dark theme readability overrides" in css_lower
 
-    # 2. App renders Theme / थीम chooser in sidebar and switches theme in session_state only
+    # 2. Verify selectors are removed from app.py sidebar while defaults stay active
     at_app = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=15)
     at_app.session_state["auth_logged_in"] = True
     fake_summary = {"total_in": Decimal("0.00"), "total_out": Decimal("0.00"), "net": Decimal("0.00")}
@@ -1971,12 +1971,12 @@ def test_theme_definitions_and_chooser() -> None:
     ):
         at_app.run()
         assert not at_app.exception
-        theme_sb = at_app.sidebar.selectbox(key="ui_theme")
-        assert theme_sb.value == "Official Navy"
-        assert list(theme_sb.options) == expected_names
-        assert any("Theme / थीम" in ex.label for ex in at_app.sidebar.expander)
+        assert len(at_app.sidebar.selectbox) == 0
+        assert len(at_app.sidebar.expander) == 0
+        assert len(at_app.get("popover")) == 0
+        assert ui.THEMES["Official Navy"]["bg_start"].lower() in "\n".join(m.value for m in at_app.markdown).lower()
 
-        # Verify interactive theme switching via AppTest.from_string
+        # Verify interactive theme helper still switches cleanly if ever re-enabled
         at_sw = AppTest.from_string("import ui\nui.render_theme_chooser()\nui.apply_base_styles()\n", default_timeout=10)
         at_sw.run()
         assert not at_sw.exception
@@ -1988,7 +1988,7 @@ def test_theme_definitions_and_chooser() -> None:
         assert ui.THEMES["Dark"]["bg_start"].lower() in rendered_after
         assert "dark theme readability overrides" in rendered_after
 
-    # 3. app.py applies chosen session_state theme on render
+    # 3. app.py applies chosen session_state theme on render when set
     at_dark = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=15)
     at_dark.session_state["auth_logged_in"] = True
     at_dark.session_state["ui_theme"] = "Dark"
@@ -2001,7 +2001,6 @@ def test_theme_definitions_and_chooser() -> None:
     ):
         at_dark.run()
         assert not at_dark.exception
-        assert at_dark.sidebar.selectbox(key="ui_theme").value == "Dark"
         assert ui.THEMES["Dark"]["bg_start"].lower() in "\n".join(m.value for m in at_dark.markdown).lower()
 
 
@@ -2213,7 +2212,7 @@ def test_style_definitions_and_chooser() -> None:
             assert "http://" not in css_lower
             assert "https://" not in css_lower
 
-    # Selector existence in app.py sidebar + on-page Look popover
+    # Verify style selectors are removed from app.py & pages while Modern Cards stays active
     at_app = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=15)
     at_app.session_state["auth_logged_in"] = True
     fake_summary = {"total_in": Decimal("0.00"), "total_out": Decimal("0.00"), "net": Decimal("0.00")}
@@ -2226,12 +2225,10 @@ def test_style_definitions_and_chooser() -> None:
     ):
         at_app.run()
         assert not at_app.exception
-        style_sb = at_app.sidebar.selectbox(key="ui_style")
-        assert style_sb.value == "Modern Cards"
-        assert list(style_sb.options) == expected_styles
-        assert any("Style / रूप" in ex.label for ex in at_app.sidebar.expander)
-        assert any("Look / रूप" in p.proto.popover.label for p in at_app.get("popover"))
-        assert at_app.selectbox(key="_page_look_style").value == "Modern Cards"
+        assert len(at_app.sidebar.selectbox) == 0
+        assert len(at_app.sidebar.expander) == 0
+        assert len(at_app.get("popover")) == 0
+        assert ui.get_active_style_name() == "Modern Cards"
 
     # Query param safe reset (?style=default and ?theme=default)
     fake_qp = {"style": "default", "theme": "default"}

@@ -1972,7 +1972,7 @@ def render_page_header(
     subtitle: str = "",
     icon: str = "📒",
     group: str = "entry",
-    show_look_control: bool = True,
+    show_look_control: bool = False,
 ) -> None:
     """Render page header (banner or title-strip per active Style) + on-page Look / रूप popover."""
     t = get_active_theme()
