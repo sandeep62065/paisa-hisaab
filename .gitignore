@@ -1,6 +1,7 @@
 # Secrets (NEVER commit real keys or passwords)
 .streamlit/secrets.toml
 *secrets*.toml
+!.streamlit/secrets.example.toml
 *secrets*.json
 *.key
 *.pem

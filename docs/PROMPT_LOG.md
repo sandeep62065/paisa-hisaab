@@ -146,3 +146,16 @@
 - Add `"Style / रूप"` selector next to `"Theme / थीम"` inside the collapsed sidebar expander (`ui.render_look_choosers`) plus an on-page top-right `"🎨 Look / रूप"` popover (`ui.render_page_header`), `?style=default` & `?theme=default` URL resets (`ui.apply_query_param_resets`), and `initial_sidebar_state="expanded"` when `Big Touch` is active (`app.py`).
 - Use `st.navigation(..., position="top")` for `"Big Touch"` only (verified supported in Streamlit `1.68.0`), keeping grouped sidebar navigation for all other styles, with `db.py` and `importer.py` untouched.
 - Add pytest tests for all style keys, `DEFAULT_STYLE == "Modern Cards"`, selectors, `?style=default`/`?theme=default` reset, mid-session sidebar <-> `Big Touch` switching preserving login/page/inputs, rendering all 11 pages across all 5 styles + 2 (`Bahi-Khata`/`Big Touch` + `Dark`) combinations, and XSS escaping; update `docs/CHECKLIST_UI.md`, commit `"Style chooser"`, tag `step7c-styles` locally (do not push), and provide <=15-line Verification Report + `git diff --stat`.
+- Finalized `"Official Navy"` + `"Modern Cards"` as permanent look and removed theme/style chooser code and non-default variants from `ui.py` and `app.py`.
+
+---
+
+## Deploy prep
+- Confirm clean git, re-read docs/checklists, run tests, and tag `before-deploy-prep`; show short plan and wait for OK.
+- **Login hardening (`ui.py`, `app.py`):**
+  - Process-wide failed-attempt & lockout tracker (`@st.cache_resource` + `threading.Lock`) shared across browser refreshes and sessions.
+  - After 5 failed attempts total, lock all logins for **5 minutes** (`300s`), escalating to **10, 30, 60 minutes** if failures continue; bilingual Hindi + English remaining-time message; reset attempts & escalation stage on correct `hmac.compare_digest` login; never log or display typed passwords.
+  - Preserve per-session login state, Logout button, and existing tests; add **60-minute inactivity auto-logout** (`enforce_inactivity_timeout`); add pytest tests for global lockout, escalating lockouts, correct-login reset, and inactivity timeout.
+- **Secrets & git history check:** verify `.streamlit/secrets.toml` / `.env` / keys are excluded via `git ls-files`, and search entire git history (`git log --all`) for `sb_secret_` and `SUPABASE_SECRET_KEY=`.
+- **Dependencies & templates:** pin tested versions in `requirements.txt`, create `.streamlit/secrets.example.toml` with placeholders only, and update `README.md` with Python version note (`Python 3.12`), **Deploy** instructions (private repo, Streamlit Community Cloud, Secrets paste, first-run check), and **Security notes** (14+ char password, private repo, weekly backup, key rotation).
+- **Docs & git:** append prompt under `"Deploy prep"`, update checklists, commit `"Deploy prep and login hardening"` with tag `step8-deploy-prep` locally (do NOT push), and provide a <=20-line plain-text Verification Report.

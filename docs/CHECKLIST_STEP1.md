@@ -4,7 +4,7 @@
 - [x] **DONE** — `schema.sql` with `ph_people`, `ph_categories` (8 defaults), `ph_transactions`, and RLS enabled on all tables
 - [x] **DONE** — Secrets read from `st.secrets` first with env fallback; `.streamlit/secrets.toml` excluded in `.gitignore`
 - [x] **DONE** — Form resets handled via `on_click` callbacks or pre-widget reset flags (no `session_state` post-instantiation errors)
-- [x] **DONE** — Password login (`APP_PASSWORD`) with 5-attempt lockout (`60s` per session) and Logout button
+- [x] **DONE** — Password login (`APP_PASSWORD`) with 5-attempt lockout (hardened in Deploy Prep to server-wide escalating 5/10/30/60m lockout + 60m inactivity timeout) and Logout button
 - [x] **DONE** — Quick Entry / तेज़ एंट्री: touch-friendly In/Out toggle, date, amount, filtered category, optional person + inline Add New Person, purpose, payment mode (default Cash), **Save** and **Save & Add Next**, live Today In/Out/Net, Last 5 entries, validation, duplicate-submit guard
 - [x] **DONE** — Transactions / सभी एंट्री: date range, In/Out, category, person, payment mode, purpose search filters, bottom totals, Edit, Delete with confirmation
 - [x] **DONE** — Transactions / सभी एंट्री: Export to Excel (`.xlsx`)

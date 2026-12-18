@@ -27,6 +27,13 @@ import importer  # noqa: E402
 import ui  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _reset_auth_before_each_test():
+    ui.reset_global_auth_state()
+    yield
+    ui.reset_global_auth_state()
+
+
 def _sample_accounts() -> list[dict]:
     return [
         {
@@ -514,8 +521,9 @@ def test_auth_lockout_and_login() -> None:
             at.text_input[0].set_value("wrong")
             at.button[0].click().run()
             assert not at.exception
-        assert any("Locked for 60 seconds" in e.value for e in at.error)
+        assert any("locked for 5 minutes" in e.value.lower() for e in at.error)
 
+        ui.reset_global_auth_state()
         at.session_state["auth_lockout_until"] = 0.0
         at.session_state["auth_failed_attempts"] = 0
         at.run()
@@ -523,6 +531,88 @@ def test_auth_lockout_and_login() -> None:
         at.button[0].click().run()
         assert not at.exception
         assert at.session_state["auth_logged_in"] is True
+
+
+def test_login_global_lockout_escalating_and_auto_logout() -> None:
+    import time as _real_time
+
+    fake_cats = [
+        {"id": "c1", "name": "Business / व्यापार", "direction_type": "Both", "is_active": True}
+    ]
+    fake_summary = {
+        "total_in": Decimal("0.00"),
+        "total_out": Decimal("0.00"),
+        "net": Decimal("0.00"),
+    }
+
+    with (
+        patch("db.get_app_password", return_value="very_strong_secret_14"),
+        patch("db.fetch_today_summary", return_value=fake_summary),
+        patch("db.fetch_categories", return_value=fake_cats),
+        patch("db.fetch_people", return_value=[]),
+        patch("db.fetch_accounts", return_value=_sample_accounts()),
+        patch("db.fetch_recent_transactions", return_value=[]),
+    ):
+        # 1. Process-wide counter & 5-minute lock survive a browser refresh (new AppTest session)
+        at1 = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=10)
+        at1.run()
+        for _ in range(3):
+            at1.text_input[0].set_value("badpass")
+            at1.button[0].click().run()
+        assert any("2 attempt(s) left" in e.value for e in at1.error)
+
+        at2 = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=10)
+        at2.run()
+        at2.text_input[0].set_value("badpass")
+        at2.button[0].click().run()
+        assert any("1 attempt(s) left" in e.value for e in at2.error)
+        at2.text_input[0].set_value("badpass")
+        at2.button[0].click().run()
+        assert any("locked for 5 minutes" in e.value.lower() for e in at2.error)
+
+        # Even a 3rd fresh browser session is immediately blocked without login form
+        at3 = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=10)
+        at3.run()
+        assert len(at3.text_input) == 0
+        assert any("locked for" in e.value.lower() for e in at3.error)
+
+        # 2. Escalating lock durations (5m -> 10m -> 30m -> 60m) when failures continue
+        state = ui._get_global_auth_state()
+        for expected_phrase in ("10 minutes", "30 minutes", "60 minutes", "60 minutes"):
+            state["lockout_until"] = _real_time.time() - 1.0
+            at_esc = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=10)
+            at_esc.run()
+            assert len(at_esc.text_input) == 1
+            at_esc.text_input[0].set_value("still_wrong")
+            at_esc.button[0].click().run()
+            assert any(expected_phrase in e.value for e in at_esc.error)
+
+        # 3. Correct login resets global failed attempts & escalation stage back to 0
+        state["lockout_until"] = _real_time.time() - 1.0
+        at_ok = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=10)
+        at_ok.run()
+        at_ok.text_input[0].set_value("very_strong_secret_14")
+        at_ok.button[0].click().run()
+        assert at_ok.session_state["auth_logged_in"] is True
+        assert state["failed_attempts"] == 0
+        assert state["lockout_stage"] == 0
+        assert state["lockout_until"] == 0.0
+
+        # Logging out & failing once now gives 4 attempts left (escalation was reset)
+        at_ok.sidebar.button[0].click().run()
+        assert at_ok.session_state["auth_logged_in"] is False
+        at_ok.text_input[0].set_value("typo")
+        at_ok.button[0].click().run()
+        assert any("4 attempt(s) left" in e.value for e in at_ok.error)
+
+        # 4. 60-minute inactivity auto-logout logs user out cleanly
+        at_idle = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=10)
+        at_idle.session_state["auth_logged_in"] = True
+        at_idle.session_state["auth_last_activity"] = _real_time.time() - (ui.INACTIVITY_TIMEOUT_SECONDS + 10)
+        at_idle.run()
+        assert not at_idle.exception
+        assert at_idle.session_state["auth_logged_in"] is False
+        assert any("60 minutes of inactivity" in w.value for w in at_idle.warning)
 
 
 def test_quick_entry_and_person_required() -> None:
