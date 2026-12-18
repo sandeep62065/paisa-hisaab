@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -42,6 +44,163 @@ NIKASI_SETTLE_TYPES: tuple[str, ...] = ("Returned", "Adjusted")
 NIKASI_STATUSES: tuple[str, ...] = ("Pending", "Partly settled", "Settled")
 DAY_CLOSE_STATUSES: tuple[str, ...] = ("Closed", "Reopened")
 DAY_CLOSE_ACTIONS: tuple[str, ...] = ("Closed", "Reopened")
+IMPORT_BATCH_STATUSES: tuple[str, ...] = ("Imported", "Undone")
+
+BACKUP_MANIFEST_FORMAT_VERSION = 1
+RESTORE_MAX_BYTES = 2 * 1024 * 1024  # 2 MB safe limit for single atomic PostgREST JSON RPC
+RESTORE_MAX_TOTAL_ROWS = 10000  # 10,000 total rows safe limit for single RPC timeout
+
+BACKUP_TABLE_ORDER: tuple[str, ...] = (
+    "ph_people",
+    "ph_categories",
+    "ph_accounts",
+    "ph_import_batches",
+    "ph_transactions",
+    "ph_opening_balances",
+    "ph_transfers",
+    "ph_nikasi_settlements",
+    "ph_day_closes",
+    "ph_day_close_log",
+)
+
+BACKUP_TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
+    "ph_transactions": (
+        "id",
+        "txn_date",
+        "direction",
+        "amount",
+        "category_id",
+        "person_id",
+        "account_id",
+        "import_batch_id",
+        "payment_mode",
+        "purpose",
+        "remarks",
+        "created_at",
+        "updated_at",
+    ),
+    "ph_categories": (
+        "id",
+        "name",
+        "direction_type",
+        "is_active",
+        "created_at",
+    ),
+    "ph_people": (
+        "id",
+        "name",
+        "mobile",
+        "person_type",
+        "is_active",
+        "created_at",
+    ),
+    "ph_opening_balances": (
+        "id",
+        "person_id",
+        "kind",
+        "amount",
+        "as_of",
+        "remarks",
+        "created_at",
+    ),
+    "ph_accounts": (
+        "id",
+        "name",
+        "account_type",
+        "opening_balance",
+        "opening_date",
+        "is_active",
+        "created_at",
+    ),
+    "ph_transfers": (
+        "id",
+        "transfer_date",
+        "from_account_id",
+        "to_account_id",
+        "amount",
+        "remarks",
+        "created_at",
+    ),
+    "ph_import_batches": (
+        "id",
+        "created_at",
+        "file_name",
+        "rows_total",
+        "rows_imported",
+        "rows_skipped",
+        "status",
+        "undone_at",
+    ),
+    "ph_nikasi_settlements": (
+        "id",
+        "nikasi_txn_id",
+        "settle_date",
+        "settle_type",
+        "amount",
+        "wallet_id",
+        "return_txn_id",
+        "remarks",
+        "created_at",
+    ),
+    "ph_day_closes": (
+        "id",
+        "close_date",
+        "wallet_id",
+        "opening_cash",
+        "total_in",
+        "total_out",
+        "transfers_in",
+        "transfers_out",
+        "expected_cash",
+        "actual_cash",
+        "difference",
+        "remarks",
+        "status",
+        "closed_at",
+        "reopened_at",
+    ),
+    "ph_day_close_log": (
+        "id",
+        "close_date",
+        "action",
+        "reason",
+        "expected_cash",
+        "actual_cash",
+        "difference",
+        "created_at",
+    ),
+}
+
+SEEDED_DEFAULT_CATEGORIES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("Business / व्यापार", "Both"),
+        ("Ghar Kharch / घर खर्च", "Out"),
+        ("Personal / निजी", "Out"),
+        (CAT_ADVANCE_DIYA, "Out"),
+        (CAT_ADVANCE_WAPAS, "In"),
+        (CAT_PURANA_HISAAB, "Both"),
+        (CAT_COUNTER_NIKASI, "Out"),
+        ("Other / अन्य", "Both"),
+        (CAT_UDHAAR_DIYA, "Out"),
+        (CAT_UDHAAR_WAPAS, "In"),
+        (CAT_UDHAAR_LIYA, "In"),
+        (CAT_UDHAAR_CHUKAYA, "Out"),
+        (CAT_NIKASI_WAPAS, "In"),
+    }
+)
+
+SEEDED_DEFAULT_WALLETS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("Cash / नकद", "Cash"),
+        ("Bank / बैंक", "Bank"),
+        ("UPI", "UPI"),
+        ("Other / अन्य", "Other"),
+    }
+)
+
+
+class RestoreError(ValueError):
+    """Raised when Restore validation, gating, or target-DB emptiness check fails."""
 
 
 class DayClosedError(ValueError):
@@ -2372,3 +2531,758 @@ def reopen_day(
     if not data:
         raise RuntimeError("Could not reopen the day.")
     return data
+
+
+# ---------------------------------------------------------------------------
+# Step 9: JSON Backup Manifest, Validation, Atomic Restore & Verification
+# ---------------------------------------------------------------------------
+
+
+def is_restore_enabled() -> bool:
+    """Return True only when secret/env ENABLE_RESTORE is explicitly set to 'true'."""
+    val = get_setting("ENABLE_RESTORE")
+    return str(val or "").strip().lower() == "true"
+
+
+def _parse_uuid_str(val: Any) -> str | None:
+    """Return normalized UUID string or None if invalid."""
+    if val is None or isinstance(val, bool):
+        return None
+    s = str(val).strip()
+    if not s:
+        return None
+    try:
+        return str(uuid.UUID(s))
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
+def _parse_decimal_val(val: Any) -> Decimal | None:
+    """Parse numeric/string into quantized 2-decimal Decimal or None."""
+    if val is None or isinstance(val, bool) or str(val).strip() == "":
+        return None
+    try:
+        return Decimal(str(val)).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+
+
+def compute_backup_snapshot(raw_tables: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    """Compute manifest/verification snapshot (counts, In/Out, wallet balances, Nikasi, closed dates)."""
+    row_counts = {
+        tname: len(raw_tables.get(tname) or [])
+        for tname in BACKUP_TABLE_ORDER
+    }
+    txs = raw_tables.get("ph_transactions") or []
+    cats = raw_tables.get("ph_categories") or []
+    accounts = raw_tables.get("ph_accounts") or []
+    transfers = raw_tables.get("ph_transfers") or []
+    settlements = raw_tables.get("ph_nikasi_settlements") or []
+    day_closes = raw_tables.get("ph_day_closes") or []
+
+    total_in = Decimal("0.00")
+    total_out = Decimal("0.00")
+    for tx in txs:
+        amt = _parse_decimal_val(tx.get("amount")) or Decimal("0.00")
+        if tx.get("direction") == "In":
+            total_in += amt
+        elif tx.get("direction") == "Out":
+            total_out += amt
+
+    wallet_balances: list[dict[str, Any]] = []
+    for w in sorted(accounts, key=lambda x: (str(x.get("name") or ""), str(x.get("id") or ""))):
+        bal_info = compute_wallet_balance(
+            account=w,
+            transactions=txs,
+            transfers=transfers,
+            as_of_date=None,
+        )
+        wallet_balances.append(
+            {
+                "id": str(w.get("id") or ""),
+                "name": str(w.get("name") or ""),
+                "account_type": str(w.get("account_type") or ""),
+                "balance": f"{bal_info['balance']:.2f}",
+            }
+        )
+
+    cat_name_by_id = {str(c.get("id") or ""): str(c.get("name") or "") for c in cats}
+    nikasi_statuses: dict[str, dict[str, str]] = {}
+    for tx in txs:
+        if (
+            tx.get("direction") == "Out"
+            and cat_name_by_id.get(str(tx.get("category_id") or "")) == CAT_COUNTER_NIKASI
+        ):
+            st_info = compute_nikasi_entry_status(tx, settlements)
+            nikasi_statuses[str(tx.get("id") or "")] = {
+                "status": str(st_info["status"]),
+                "pending_amount": f"{st_info['pending_amount']:.2f}",
+                "settled_amount": f"{st_info['settled_amount']:.2f}",
+            }
+
+    closed_dates = sorted(d.isoformat() for d in get_closed_dates(day_closes))
+
+    return {
+        "row_counts": row_counts,
+        "total_in": f"{total_in.quantize(Decimal('0.01')):.2f}",
+        "total_out": f"{total_out.quantize(Decimal('0.01')):.2f}",
+        "wallet_balances": wallet_balances,
+        "nikasi_statuses": nikasi_statuses,
+        "closed_dates": closed_dates,
+    }
+
+
+def build_json_backup_payload(
+    raw_tables: dict[str, list[dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """Build full JSON backup dict including Step 9 manifest and all 10 tables."""
+    tables_src = raw_tables if raw_tables is not None else fetch_all_tables_for_backup()
+    ordered_tables = {
+        tname: list(tables_src.get(tname) or [])
+        for tname in BACKUP_TABLE_ORDER
+    }
+    now_ist = datetime.now(IST_TZ)
+    today_str = now_ist.date().isoformat()
+    snapshot = compute_backup_snapshot(ordered_tables)
+    manifest = {
+        "format_version": BACKUP_MANIFEST_FORMAT_VERSION,
+        "created_at_ist": now_ist.isoformat(timespec="seconds"),
+        "row_counts": snapshot["row_counts"],
+        "total_in": snapshot["total_in"],
+        "total_out": snapshot["total_out"],
+        "wallet_balances": snapshot["wallet_balances"],
+    }
+    return {
+        "exported_at_ist_date": today_str,
+        "manifest": manifest,
+        "tables": ordered_tables,
+    }
+
+
+def validate_backup_payload(raw_bytes: bytes) -> dict[str, Any]:
+    """Validate an uploaded JSON backup in memory without modifying the database."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    checks: list[dict[str, str]] = []
+    file_size = len(raw_bytes or b"")
+
+    def _add_check(name: str, passed: bool, detail: str) -> None:
+        checks.append({"check": name, "status": "PASS" if passed else "FAIL", "detail": detail})
+        if not passed:
+            errors.append(f"{name}: {detail}")
+
+    size_mb = file_size / (1024 * 1024)
+    limit_mb = RESTORE_MAX_BYTES / (1024 * 1024)
+    if file_size == 0:
+        _add_check("File Size", False, "Uploaded file is empty (0 bytes).")
+        return {
+            "ok": False,
+            "checks": checks,
+            "errors": errors,
+            "warnings": warnings,
+            "file_size_bytes": file_size,
+            "total_rows": 0,
+            "row_counts": {},
+            "has_manifest": False,
+            "snapshot": None,
+            "manifest": None,
+            "payload": None,
+        }
+
+    size_ok = file_size <= RESTORE_MAX_BYTES
+    _add_check(
+        "File Size Limit",
+        size_ok,
+        f"{size_mb:.2f} MB (max safe limit {limit_mb:.1f} MB for single atomic restore).",
+    )
+
+    try:
+        parsed = json.loads(raw_bytes.decode("utf-8"))
+    except Exception as exc:
+        _add_check("JSON Format", False, f"Invalid UTF-8 JSON file: {exc}")
+        return {
+            "ok": False,
+            "checks": checks,
+            "errors": errors,
+            "warnings": warnings,
+            "file_size_bytes": file_size,
+            "total_rows": 0,
+            "row_counts": {},
+            "has_manifest": False,
+            "snapshot": None,
+            "manifest": None,
+            "payload": None,
+        }
+
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("tables"), dict):
+        _add_check("JSON Structure", False, "Top-level JSON object must contain a 'tables' dictionary.")
+        return {
+            "ok": False,
+            "checks": checks,
+            "errors": errors,
+            "warnings": warnings,
+            "file_size_bytes": file_size,
+            "total_rows": 0,
+            "row_counts": {},
+            "has_manifest": False,
+            "snapshot": None,
+            "manifest": None,
+            "payload": None,
+        }
+    _add_check("JSON Structure", True, "Valid JSON object with 'tables' section.")
+
+    tables: dict[str, Any] = parsed["tables"]
+    missing_tables = [t for t in BACKUP_TABLE_ORDER if t not in tables or not isinstance(tables[t], list)]
+    if missing_tables:
+        _add_check(
+            "Required Tables",
+            False,
+            f"Missing or invalid table lists: {', '.join(missing_tables)}",
+        )
+        return {
+            "ok": False,
+            "checks": checks,
+            "errors": errors,
+            "warnings": warnings,
+            "file_size_bytes": file_size,
+            "total_rows": 0,
+            "row_counts": {},
+            "has_manifest": False,
+            "snapshot": None,
+            "manifest": None,
+            "payload": None,
+        }
+    _add_check("Required Tables", True, "All 10 tables present as lists.")
+
+    row_counts = {t: len(tables[t]) for t in BACKUP_TABLE_ORDER}
+    total_rows = sum(row_counts.values())
+    rows_ok = total_rows <= RESTORE_MAX_TOTAL_ROWS
+    _add_check(
+        "Total Row Limit",
+        rows_ok,
+        f"{total_rows} total rows (max safe limit {RESTORE_MAX_TOTAL_ROWS} rows).",
+    )
+
+    # Column completeness & dict-row check
+    col_issues: list[str] = []
+    for tname in BACKUP_TABLE_ORDER:
+        req_cols = set(BACKUP_TABLE_COLUMNS[tname])
+        for idx, row in enumerate(tables[tname], start=1):
+            if not isinstance(row, dict):
+                col_issues.append(f"{tname} row {idx} is not an object")
+                break
+            missing_cols = sorted(req_cols - set(row.keys()))
+            if missing_cols:
+                col_issues.append(f"{tname} row {idx} missing columns: {', '.join(missing_cols)}")
+                break
+    _add_check(
+        "Table Columns",
+        not col_issues,
+        "; ".join(col_issues) if col_issues else "All expected columns present across all non-empty tables.",
+    )
+
+    # Manifest verification (optional for older pre-Step-9 backups with clear warning)
+    manifest = parsed.get("manifest")
+    has_manifest = manifest is not None
+    if not has_manifest:
+        warnings.append(
+            "Older backup without manifest: accepted, but pre-backup manifest comparison is skipped. / "
+            "यह पुराना बैकअप है (manifest नहीं है) — चेतावनी के साथ स्वीकार किया गया।"
+        )
+        _add_check("Backup Manifest", True, "No manifest found (legacy backup accepted with warning).")
+    elif not isinstance(manifest, dict):
+        _add_check("Backup Manifest", False, "'manifest' must be a JSON object when present.")
+    else:
+        m_counts = manifest.get("row_counts")
+        if not isinstance(m_counts, dict):
+            _add_check("Backup Manifest", False, "Manifest is missing 'row_counts' dictionary.")
+        else:
+            mismatches = [
+                f"{t} (manifest={m_counts.get(t)}, actual={row_counts[t]})"
+                for t in BACKUP_TABLE_ORDER
+                if m_counts.get(t) != row_counts[t]
+            ]
+            _add_check(
+                "Manifest Row Counts",
+                not mismatches,
+                "; ".join(mismatches) if mismatches else "All 10 table counts match manifest.",
+            )
+
+    # Unique UUID IDs per table
+    id_sets: dict[str, set[str]] = {}
+    id_errors: list[str] = []
+    for tname in BACKUP_TABLE_ORDER:
+        seen: set[str] = set()
+        for idx, row in enumerate(tables[tname], start=1):
+            if not isinstance(row, dict):
+                continue
+            uid = _parse_uuid_str(row.get("id"))
+            if uid is None:
+                id_errors.append(f"{tname} row {idx} has invalid/missing UUID 'id'")
+                break
+            if uid in seen:
+                id_errors.append(f"{tname} has duplicate id '{uid}'")
+                break
+            seen.add(uid)
+        id_sets[tname] = seen
+    _add_check(
+        "Unique Row IDs",
+        not id_errors,
+        "; ".join(id_errors) if id_errors else "Every row across all 10 tables has a unique UUID id.",
+    )
+
+    # Value & Referential Integrity rules
+    ref_errors: list[str] = []
+    val_errors: list[str] = []
+
+    for idx, row in enumerate(tables["ph_people"], start=1):
+        if not isinstance(row, dict):
+            continue
+        if not str(row.get("name") or "").strip():
+            val_errors.append(f"ph_people row {idx}: empty name")
+        if row.get("person_type") not in PERSON_TYPES:
+            val_errors.append(f"ph_people row {idx}: invalid person_type '{row.get('person_type')}'")
+
+    cat_names: set[str] = set()
+    cat_by_id: dict[str, dict[str, Any]] = {}
+    for idx, row in enumerate(tables["ph_categories"], start=1):
+        if not isinstance(row, dict):
+            continue
+        cname = str(row.get("name") or "").strip()
+        if not cname:
+            val_errors.append(f"ph_categories row {idx}: empty name")
+        elif cname in cat_names:
+            val_errors.append(f"ph_categories row {idx}: duplicate category name '{cname}'")
+        cat_names.add(cname)
+        if row.get("direction_type") not in DIRECTION_TYPES:
+            val_errors.append(f"ph_categories row {idx}: invalid direction_type '{row.get('direction_type')}'")
+        cid = _parse_uuid_str(row.get("id"))
+        if cid:
+            cat_by_id[cid] = row
+
+    if not tables["ph_categories"]:
+        val_errors.append("ph_categories cannot be empty.")
+    else:
+        missing_prot = sorted(p for p in PROTECTED_REPORT_CATEGORIES if p not in cat_names)
+        if missing_prot:
+            val_errors.append(f"ph_categories missing required system categories: {', '.join(missing_prot)}")
+
+    acc_names: set[str] = set()
+    acc_by_id: dict[str, dict[str, Any]] = {}
+    has_cash_wallet = False
+    for idx, row in enumerate(tables["ph_accounts"], start=1):
+        if not isinstance(row, dict):
+            continue
+        aname = str(row.get("name") or "").strip()
+        if not aname:
+            val_errors.append(f"ph_accounts row {idx}: empty name")
+        elif aname in acc_names:
+            val_errors.append(f"ph_accounts row {idx}: duplicate wallet name '{aname}'")
+        acc_names.add(aname)
+        atype = row.get("account_type")
+        if atype not in ACCOUNT_TYPES:
+            val_errors.append(f"ph_accounts row {idx}: invalid account_type '{atype}'")
+        elif atype == "Cash":
+            has_cash_wallet = True
+        if _parse_decimal_val(row.get("opening_balance")) is None:
+            val_errors.append(f"ph_accounts row {idx}: invalid opening_balance")
+        if row.get("opening_date") not in (None, "") and _parse_optional_date(row.get("opening_date")) is None:
+            val_errors.append(f"ph_accounts row {idx}: invalid opening_date")
+        aid = _parse_uuid_str(row.get("id"))
+        if aid:
+            acc_by_id[aid] = row
+
+    if not has_cash_wallet:
+        val_errors.append("ph_accounts must contain at least one wallet of type 'Cash'.")
+
+    for idx, row in enumerate(tables["ph_import_batches"], start=1):
+        if not isinstance(row, dict):
+            continue
+        if not str(row.get("file_name") or "").strip():
+            val_errors.append(f"ph_import_batches row {idx}: empty file_name")
+        if row.get("status") not in IMPORT_BATCH_STATUSES:
+            val_errors.append(f"ph_import_batches row {idx}: invalid status '{row.get('status')}'")
+        for cnt_col in ("rows_total", "rows_imported", "rows_skipped"):
+            try:
+                if int(row.get(cnt_col)) < 0:
+                    val_errors.append(f"ph_import_batches row {idx}: negative {cnt_col}")
+            except (TypeError, ValueError):
+                val_errors.append(f"ph_import_batches row {idx}: invalid {cnt_col}")
+
+    txn_by_id: dict[str, dict[str, Any]] = {}
+    for idx, row in enumerate(tables["ph_transactions"], start=1):
+        if not isinstance(row, dict):
+            continue
+        if _parse_optional_date(row.get("txn_date")) is None:
+            val_errors.append(f"ph_transactions row {idx}: invalid txn_date")
+        if row.get("direction") not in DIRECTIONS:
+            val_errors.append(f"ph_transactions row {idx}: invalid direction '{row.get('direction')}'")
+        amt = _parse_decimal_val(row.get("amount"))
+        if amt is None or amt <= Decimal("0.00"):
+            val_errors.append(f"ph_transactions row {idx}: amount must be > 0")
+        if row.get("payment_mode") not in PAYMENT_MODES:
+            val_errors.append(f"ph_transactions row {idx}: invalid payment_mode '{row.get('payment_mode')}'")
+
+        cid = _parse_uuid_str(row.get("category_id"))
+        if cid is None or cid not in id_sets["ph_categories"]:
+            ref_errors.append(f"ph_transactions row {idx}: missing/unknown category_id")
+        pid = row.get("person_id")
+        if pid is not None and str(pid).strip() != "":
+            pid_u = _parse_uuid_str(pid)
+            if pid_u is None or pid_u not in id_sets["ph_people"]:
+                ref_errors.append(f"ph_transactions row {idx}: unknown person_id '{pid}'")
+        aid = _parse_uuid_str(row.get("account_id"))
+        if aid is None or aid not in id_sets["ph_accounts"]:
+            ref_errors.append(f"ph_transactions row {idx}: missing/unknown account_id")
+        bid = row.get("import_batch_id")
+        if bid is not None and str(bid).strip() != "":
+            bid_u = _parse_uuid_str(bid)
+            if bid_u is None or bid_u not in id_sets["ph_import_batches"]:
+                ref_errors.append(f"ph_transactions row {idx}: unknown import_batch_id '{bid}'")
+
+        tid = _parse_uuid_str(row.get("id"))
+        if tid:
+            txn_by_id[tid] = row
+
+    for idx, row in enumerate(tables["ph_opening_balances"], start=1):
+        if not isinstance(row, dict):
+            continue
+        pid = _parse_uuid_str(row.get("person_id"))
+        if pid is None or pid not in id_sets["ph_people"]:
+            ref_errors.append(f"ph_opening_balances row {idx}: unknown person_id")
+        if row.get("kind") not in OPENING_KINDS:
+            val_errors.append(f"ph_opening_balances row {idx}: invalid kind '{row.get('kind')}'")
+        amt = _parse_decimal_val(row.get("amount"))
+        if amt is None or amt <= Decimal("0.00"):
+            val_errors.append(f"ph_opening_balances row {idx}: amount must be > 0")
+        if _parse_optional_date(row.get("as_of")) is None:
+            val_errors.append(f"ph_opening_balances row {idx}: invalid as_of date")
+
+    for idx, row in enumerate(tables["ph_transfers"], start=1):
+        if not isinstance(row, dict):
+            continue
+        if _parse_optional_date(row.get("transfer_date")) is None:
+            val_errors.append(f"ph_transfers row {idx}: invalid transfer_date")
+        from_id = _parse_uuid_str(row.get("from_account_id"))
+        to_id = _parse_uuid_str(row.get("to_account_id"))
+        if from_id is None or from_id not in id_sets["ph_accounts"]:
+            ref_errors.append(f"ph_transfers row {idx}: unknown from_account_id")
+        if to_id is None or to_id not in id_sets["ph_accounts"]:
+            ref_errors.append(f"ph_transfers row {idx}: unknown to_account_id")
+        if from_id and to_id and from_id == to_id:
+            val_errors.append(f"ph_transfers row {idx}: from_account_id and to_account_id cannot be the same")
+        amt = _parse_decimal_val(row.get("amount"))
+        if amt is None or amt <= Decimal("0.00"):
+            val_errors.append(f"ph_transfers row {idx}: amount must be > 0")
+
+    settled_sum_by_nikasi: dict[str, Decimal] = {}
+    for idx, row in enumerate(tables["ph_nikasi_settlements"], start=1):
+        if not isinstance(row, dict):
+            continue
+        if _parse_optional_date(row.get("settle_date")) is None:
+            val_errors.append(f"ph_nikasi_settlements row {idx}: invalid settle_date")
+        stype = row.get("settle_type")
+        if stype not in NIKASI_SETTLE_TYPES:
+            val_errors.append(f"ph_nikasi_settlements row {idx}: invalid settle_type '{stype}'")
+        amt = _parse_decimal_val(row.get("amount"))
+        if amt is None or amt <= Decimal("0.00"):
+            val_errors.append(f"ph_nikasi_settlements row {idx}: amount must be > 0")
+
+        ntx_id = _parse_uuid_str(row.get("nikasi_txn_id"))
+        if ntx_id is None or ntx_id not in txn_by_id:
+            ref_errors.append(f"ph_nikasi_settlements row {idx}: unknown nikasi_txn_id")
+        else:
+            ntx = txn_by_id[ntx_id]
+            ntx_cat = str((cat_by_id.get(str(ntx.get("category_id") or "")) or {}).get("name") or "")
+            if ntx.get("direction") != "Out" or ntx_cat != CAT_COUNTER_NIKASI:
+                val_errors.append(f"ph_nikasi_settlements row {idx}: nikasi_txn_id does not point to a Counter Nikasi Out entry")
+            if amt is not None:
+                settled_sum_by_nikasi[ntx_id] = settled_sum_by_nikasi.get(ntx_id, Decimal("0.00")) + amt
+                ntx_amt = _parse_decimal_val(ntx.get("amount")) or Decimal("0.00")
+                if settled_sum_by_nikasi[ntx_id] > ntx_amt:
+                    val_errors.append(f"ph_nikasi_settlements row {idx}: total settled exceeds Counter Nikasi amount")
+
+        wid_raw = row.get("wallet_id")
+        ret_raw = row.get("return_txn_id")
+        if stype == "Returned":
+            wid = _parse_uuid_str(wid_raw)
+            if wid is None or wid not in id_sets["ph_accounts"]:
+                ref_errors.append(f"ph_nikasi_settlements row {idx}: Returned settlement requires valid wallet_id")
+            if ret_raw is not None and str(ret_raw).strip() != "":
+                ret_id = _parse_uuid_str(ret_raw)
+                if ret_id is None or ret_id not in txn_by_id:
+                    ref_errors.append(f"ph_nikasi_settlements row {idx}: unknown return_txn_id")
+        elif stype == "Adjusted":
+            if wid_raw is not None and str(wid_raw).strip() != "":
+                val_errors.append(f"ph_nikasi_settlements row {idx}: Adjusted settlement must have empty wallet_id")
+            if ret_raw is not None and str(ret_raw).strip() != "":
+                val_errors.append(f"ph_nikasi_settlements row {idx}: Adjusted settlement must have empty return_txn_id")
+
+    seen_close_dates: set[date] = set()
+    for idx, row in enumerate(tables["ph_day_closes"], start=1):
+        if not isinstance(row, dict):
+            continue
+        cd = _parse_optional_date(row.get("close_date"))
+        if cd is None:
+            val_errors.append(f"ph_day_closes row {idx}: invalid close_date")
+        elif cd in seen_close_dates:
+            val_errors.append(f"ph_day_closes row {idx}: duplicate close_date '{cd}'")
+        else:
+            seen_close_dates.add(cd)
+        wid = _parse_uuid_str(row.get("wallet_id"))
+        if wid is None or wid not in id_sets["ph_accounts"]:
+            ref_errors.append(f"ph_day_closes row {idx}: unknown wallet_id")
+        elif (acc_by_id.get(wid) or {}).get("account_type") != "Cash":
+            val_errors.append(f"ph_day_closes row {idx}: wallet_id must point to a Cash wallet")
+        act = _parse_decimal_val(row.get("actual_cash"))
+        if act is None or act < Decimal("0.00"):
+            val_errors.append(f"ph_day_closes row {idx}: actual_cash must be >= 0")
+        if row.get("status") not in DAY_CLOSE_STATUSES:
+            val_errors.append(f"ph_day_closes row {idx}: invalid status '{row.get('status')}'")
+
+    for idx, row in enumerate(tables["ph_day_close_log"], start=1):
+        if not isinstance(row, dict):
+            continue
+        if _parse_optional_date(row.get("close_date")) is None:
+            val_errors.append(f"ph_day_close_log row {idx}: invalid close_date")
+        if row.get("action") not in DAY_CLOSE_ACTIONS:
+            val_errors.append(f"ph_day_close_log row {idx}: invalid action '{row.get('action')}'")
+
+    _add_check(
+        "Foreign-Key References",
+        not ref_errors,
+        "; ".join(ref_errors[:8]) if ref_errors else "All cross-table references resolve to rows inside the file.",
+    )
+    _add_check(
+        "Database Value Rules",
+        not val_errors,
+        "; ".join(val_errors[:8]) if val_errors else "All dates, amounts (> 0), directions, statuses, and protected categories are valid.",
+    )
+
+    snapshot: dict[str, Any] | None = None
+    if not col_issues and not id_errors:
+        snapshot = compute_backup_snapshot(tables)
+        if isinstance(manifest, dict):
+            m_in = _parse_decimal_val(manifest.get("total_in"))
+            m_out = _parse_decimal_val(manifest.get("total_out"))
+            s_in = _parse_decimal_val(snapshot["total_in"])
+            s_out = _parse_decimal_val(snapshot["total_out"])
+            if m_in is not None and m_out is not None and (m_in != s_in or m_out != s_out):
+                _add_check(
+                    "Manifest Totals Match",
+                    False,
+                    f"Manifest totals (In={m_in}, Out={m_out}) do not match rows (In={s_in}, Out={s_out}).",
+                )
+            elif m_in is not None and m_out is not None:
+                _add_check("Manifest Totals Match", True, "Manifest Total In & Total Out match backup rows.")
+
+    return {
+        "ok": len(errors) == 0,
+        "checks": checks,
+        "errors": errors,
+        "warnings": warnings,
+        "file_size_bytes": file_size,
+        "total_rows": total_rows,
+        "row_counts": row_counts,
+        "has_manifest": has_manifest,
+        "snapshot": snapshot,
+        "manifest": manifest if isinstance(manifest, dict) else None,
+        "payload": {"tables": {t: tables[t] for t in BACKUP_TABLE_ORDER}} if len(errors) == 0 else None,
+    }
+
+
+def check_restore_target_empty(
+    raw_tables: dict[str, list[dict[str, Any]]] | None = None,
+) -> tuple[bool, str, dict[str, int]]:
+    """Return (is_empty_ok, message, counts) verifying target DB holds no custom/business rows."""
+    tables = raw_tables if raw_tables is not None else fetch_all_tables_for_backup()
+    counts = {tname: len(tables.get(tname) or []) for tname in BACKUP_TABLE_ORDER}
+
+    non_empty_ops = [
+        f"{tname} ({counts[tname]})"
+        for tname in BACKUP_TABLE_ORDER
+        if tname not in ("ph_categories", "ph_accounts") and counts[tname] > 0
+    ]
+    if non_empty_ops:
+        return (
+            False,
+            f"Target database already contains data: {', '.join(non_empty_ops)}. "
+            "Restore only runs on an empty database (or untouched defaults). / "
+            "डेटाबेस पहले से खाली नहीं है — सुरक्षा के लिए रिस्टोर रोक दिया गया।",
+            counts,
+        )
+
+    for cat in tables.get("ph_categories") or []:
+        pair = (str(cat.get("name") or ""), str(cat.get("direction_type") or ""))
+        if not bool(cat.get("is_active", True)) or pair not in SEEDED_DEFAULT_CATEGORIES:
+            return (
+                False,
+                f"Target database already has custom or modified category '{pair[0]}'. Restore refused.",
+                counts,
+            )
+
+    for acc in tables.get("ph_accounts") or []:
+        pair = (str(acc.get("name") or ""), str(acc.get("account_type") or ""))
+        ob = _parse_decimal_val(acc.get("opening_balance")) or Decimal("0.00")
+        if (
+            not bool(acc.get("is_active", True))
+            or ob != Decimal("0.00")
+            or acc.get("opening_date") not in (None, "")
+            or pair not in SEEDED_DEFAULT_WALLETS
+        ):
+            return (
+                False,
+                f"Target database already has custom or modified wallet '{pair[0]}'. Restore refused.",
+                counts,
+            )
+
+    return (
+        True,
+        "Target database is empty (only untouched defaults or 0 rows). Safe to restore. / डेटाबेस खाली है, रिस्टोर किया जा सकता है।",
+        counts,
+    )
+
+
+def restore_backup_json(
+    payload: dict[str, Any],
+    raw_bytes_len: int | None = None,
+) -> dict[str, Any]:
+    """Execute atomic all-or-nothing Step 9 restore via ph_restore_backup RPC."""
+    if not is_restore_enabled():
+        raise RestoreError(
+            "Restore is disabled by default. Set ENABLE_RESTORE = \"true\" in st.secrets "
+            "(or environment variable ENABLE_RESTORE=true) when needed, and turn it off afterwards. / "
+            "रिस्टोर डिफ़ॉल्ट रूप से बंद है।"
+        )
+
+    if raw_bytes_len is not None and raw_bytes_len > RESTORE_MAX_BYTES:
+        raise RestoreError(
+            f"Backup file ({raw_bytes_len / (1024 * 1024):.2f} MB) exceeds safe limit of "
+            f"{RESTORE_MAX_BYTES / (1024 * 1024):.1f} MB."
+        )
+
+    tables = (payload or {}).get("tables")
+    if not isinstance(tables, dict):
+        raise RestoreError("Invalid restore payload: missing 'tables'.")
+
+    total_rows = sum(len(tables.get(t) or []) for t in BACKUP_TABLE_ORDER)
+    if total_rows > RESTORE_MAX_TOTAL_ROWS:
+        raise RestoreError(
+            f"Backup has {total_rows} rows, exceeding safe single-restore limit of {RESTORE_MAX_TOTAL_ROWS} rows."
+        )
+
+    empty_ok, empty_msg, _ = check_restore_target_empty()
+    if not empty_ok:
+        raise RestoreError(empty_msg)
+
+    clean_payload = {
+        "tables": {
+            tname: list(tables.get(tname) or [])
+            for tname in BACKUP_TABLE_ORDER
+        }
+    }
+    resp = (
+        get_supabase()
+        .rpc(
+            "ph_restore_backup",
+            {
+                "p_payload": clean_payload,
+                "p_enabled": True,
+            },
+        )
+        .execute()
+    )
+    data = resp.data
+    if isinstance(data, list):
+        return data[0] if data else {}
+    return data if isinstance(data, dict) else {}
+
+
+def verify_restored_database(
+    validation_result: dict[str, Any],
+    live_tables: dict[str, list[dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """Compare live restored DB against backup snapshot & manifest (rows, balances, In/Out, Nikasi, Day Close)."""
+    expected_snap = validation_result.get("snapshot") or {}
+    manifest = validation_result.get("manifest")
+    actual_tables = live_tables if live_tables is not None else fetch_all_tables_for_backup()
+    actual_snap = compute_backup_snapshot(actual_tables)
+
+    checks: list[dict[str, str]] = []
+
+    def _rec(label: str, exp_val: str, act_val: str) -> None:
+        checks.append(
+            {
+                "check": label,
+                "expected": exp_val,
+                "actual": act_val,
+                "status": "PASS" if exp_val == act_val else "FAIL",
+            }
+        )
+
+    # 1. Row counts per table (against manifest when present, plus backup rows)
+    exp_counts = (manifest or {}).get("row_counts") or expected_snap.get("row_counts") or {}
+    for tname in BACKUP_TABLE_ORDER:
+        _rec(
+            f"Rows: {tname}",
+            str(exp_counts.get(tname, 0)),
+            str(actual_snap["row_counts"].get(tname, 0)),
+        )
+
+    # 2. Total In & Total Out
+    exp_in = str((manifest or {}).get("total_in") or expected_snap.get("total_in") or "0.00")
+    exp_out = str((manifest or {}).get("total_out") or expected_snap.get("total_out") or "0.00")
+    _rec("Total In (ph_transactions)", exp_in, actual_snap["total_in"])
+    _rec("Total Out (ph_transactions)", exp_out, actual_snap["total_out"])
+
+    # 3. Every wallet balance & original ID match
+    exp_wallets = {
+        w["id"]: w
+        for w in ((manifest or {}).get("wallet_balances") or expected_snap.get("wallet_balances") or [])
+    }
+    act_wallets = {w["id"]: w for w in actual_snap["wallet_balances"]}
+    if set(exp_wallets.keys()) != set(act_wallets.keys()):
+        _rec(
+            "Wallet IDs Present",
+            str(len(exp_wallets)),
+            str(len(act_wallets)),
+        )
+    for wid, ew in exp_wallets.items():
+        aw = act_wallets.get(wid) or {}
+        _rec(
+            f"Wallet Balance: {ew.get('name', wid)}",
+            f"{ew.get('balance')}",
+            f"{aw.get('balance', 'MISSING')}",
+        )
+
+    # 4. Counter Nikasi statuses
+    exp_nikasi = expected_snap.get("nikasi_statuses") or {}
+    act_nikasi = actual_snap.get("nikasi_statuses") or {}
+    if exp_nikasi or act_nikasi:
+        exp_n_str = ", ".join(
+            f"{k[:8]}:{v['status']}({v['pending_amount']})"
+            for k, v in sorted(exp_nikasi.items())
+        )
+        act_n_str = ", ".join(
+            f"{k[:8]}:{v['status']}({v['pending_amount']})"
+            for k, v in sorted(act_nikasi.items())
+        )
+        _rec(
+            f"Counter Nikasi Statuses ({len(exp_nikasi)} entries)",
+            exp_n_str or "0 entries",
+            act_n_str or "0 entries",
+        )
+    else:
+        _rec("Counter Nikasi Statuses", "0 entries", "0 entries")
+
+    # 5. Closed dates
+    exp_closed = ", ".join(expected_snap.get("closed_dates") or []) or "None"
+    act_closed = ", ".join(actual_snap.get("closed_dates") or []) or "None"
+    _rec("Closed Dates (Day Close)", exp_closed, act_closed)
+
+    all_ok = all(c["status"] == "PASS" for c in checks)
+    return {
+        "ok": all_ok,
+        "checks": checks,
+        "actual_snapshot": actual_snap,
+    }

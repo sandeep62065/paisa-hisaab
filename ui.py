@@ -19,7 +19,8 @@ import db
 
 MAX_LOGIN_ATTEMPTS = 5
 LOCKOUT_SECONDS = 300
-ESCALATING_LOCKOUT_SECONDS: tuple[int, ...] = (300, 600, 1800, 3600)  # 5m, 10m, 30m, 60m
+ESCALATING_LOCKOUT_SECONDS: tuple[int, ...] = (300, 600, 1800)  # Cap at 30m (5, 10, 30)
+FAILURE_RESET_INACTIVITY_SECONDS = 3600  # Reset failure counter after 60 min with no failure
 INACTIVITY_TIMEOUT_SECONDS = 3600  # 60 minutes
 
 # ---------------------------------------------------------------------------
@@ -915,6 +916,7 @@ def _get_global_auth_state() -> dict[str, Any]:
         "failed_attempts": 0,
         "lockout_stage": 0,
         "lockout_until": 0.0,
+        "last_failed_at": 0.0,
     }
 
 
@@ -925,6 +927,121 @@ def reset_global_auth_state() -> None:
         state["failed_attempts"] = 0
         state["lockout_stage"] = 0
         state["lockout_until"] = 0.0
+        state["last_failed_at"] = 0.0
+
+
+def _maybe_expire_and_reset_failures_locked(global_state: dict[str, Any], now: float) -> float:
+    """Expire elapsed locks and reset failure counters after 60 minutes without failed attempts."""
+    lockout_until = float(global_state["lockout_until"])
+    if lockout_until > 0 and now >= lockout_until:
+        global_state["lockout_until"] = 0.0
+        lockout_until = 0.0
+
+    last_failed = float(global_state.get("last_failed_at") or 0.0)
+    if (
+        lockout_until <= now
+        and last_failed > 0
+        and (now - last_failed) > FAILURE_RESET_INACTIVITY_SECONDS
+    ):
+        global_state["failed_attempts"] = 0
+        global_state["lockout_stage"] = 0
+        global_state["last_failed_at"] = 0.0
+
+    st.session_state["auth_lockout_until"] = lockout_until
+    st.session_state["auth_failed_attempts"] = int(global_state["failed_attempts"])
+    return lockout_until
+
+
+def get_login_lock_message() -> tuple[bool, str | None]:
+    """Return (is_locked, bilingual_message) from the shared server-wide auth state."""
+    global_state = _get_global_auth_state()
+    now = time.time()
+    with global_state["lock"]:
+        lockout_until = _maybe_expire_and_reset_failures_locked(global_state, now)
+
+    if lockout_until > now:
+        remaining = math.ceil(lockout_until - now)
+        en_rem, hi_rem = _format_duration_bilingual(remaining)
+        return (
+            True,
+            f"Too many wrong password attempts. All logins are locked for {en_rem}. Please wait before trying again. / "
+            f"बहुत ज़्यादा बार गलत पासवर्ड डाला गया। सभी लॉगिन {hi_rem} के लिए लॉक हैं।",
+        )
+    return False, None
+
+
+def verify_app_password(entered: str) -> tuple[bool, str | None]:
+    """Single shared constant-time password verifier used by Login and Restore.
+
+    Uses hmac.compare_digest, never logs the entered password, enforces global
+    escalating lockouts (5, 10, 30 min cap), and resets failures after 60 min quiet
+    or upon a successful match.
+    """
+    try:
+        expected_password = db.get_app_password()
+    except db.ConfigError as exc:
+        return False, str(exc)
+
+    global_state = _get_global_auth_state()
+    now = time.time()
+
+    with global_state["lock"]:
+        lockout_until = _maybe_expire_and_reset_failures_locked(global_state, now)
+        if lockout_until > now:
+            remaining = math.ceil(lockout_until - now)
+            en_rem, hi_rem = _format_duration_bilingual(remaining)
+            return (
+                False,
+                f"Too many wrong password attempts. All logins are locked for {en_rem}. / "
+                f"बहुत ज़्यादा बार गलत पासवर्ड डाला गया। सभी लॉगिन {hi_rem} के लिए लॉक हैं।",
+            )
+
+        if hmac.compare_digest(entered or "", expected_password):
+            global_state["failed_attempts"] = 0
+            global_state["lockout_stage"] = 0
+            global_state["lockout_until"] = 0.0
+            global_state["last_failed_at"] = 0.0
+            st.session_state["auth_failed_attempts"] = 0
+            st.session_state["auth_lockout_until"] = 0.0
+            return True, None
+
+        global_state["last_failed_at"] = now
+        stage = int(global_state["lockout_stage"])
+        if stage > 0:
+            dur = ESCALATING_LOCKOUT_SECONDS[min(stage, len(ESCALATING_LOCKOUT_SECONDS) - 1)]
+            global_state["lockout_until"] = now + dur
+            global_state["lockout_stage"] = min(stage + 1, len(ESCALATING_LOCKOUT_SECONDS) - 1)
+            global_state["failed_attempts"] = MAX_LOGIN_ATTEMPTS
+            st.session_state["auth_failed_attempts"] = MAX_LOGIN_ATTEMPTS
+            st.session_state["auth_lockout_until"] = global_state["lockout_until"]
+            en_dur, hi_dur = _format_duration_bilingual(dur)
+            return (
+                False,
+                f"Wrong password again. All logins locked for {en_dur}. / "
+                f"फिर से गलत पासवर्ड। सभी लॉगिन {hi_dur} के लिए लॉक हैं।",
+            )
+
+        attempts = int(global_state["failed_attempts"]) + 1
+        global_state["failed_attempts"] = attempts
+        st.session_state["auth_failed_attempts"] = attempts
+        if attempts >= MAX_LOGIN_ATTEMPTS:
+            dur = ESCALATING_LOCKOUT_SECONDS[0]
+            global_state["lockout_until"] = now + dur
+            global_state["lockout_stage"] = 1
+            st.session_state["auth_lockout_until"] = global_state["lockout_until"]
+            en_dur, hi_dur = _format_duration_bilingual(dur)
+            return (
+                False,
+                f"5 wrong attempts. All logins locked for {en_dur}. / "
+                f"5 बार गलत पासवर्ड। सभी लॉगिन {hi_dur} के लिए लॉक हैं।",
+            )
+
+        left = MAX_LOGIN_ATTEMPTS - attempts
+        return (
+            False,
+            f"Wrong password. {left} attempt(s) left before lockout. / "
+            f"गलत पासवर्ड। लॉक होने से पहले {left} मौका बाकी।",
+        )
 
 
 def _format_duration_bilingual(seconds: int) -> tuple[str, str]:
@@ -991,7 +1108,7 @@ def require_auth() -> bool:
         )
 
     try:
-        expected_password = db.get_app_password()
+        db.get_app_password()
     except db.ConfigError as exc:
         st.error(str(exc))
         st.info(
@@ -1002,23 +1119,9 @@ def require_auth() -> bool:
         )
         return False
 
-    global_state = _get_global_auth_state()
-    now = time.time()
-    with global_state["lock"]:
-        lockout_until = float(global_state["lockout_until"])
-        if lockout_until > 0 and now >= lockout_until:
-            global_state["lockout_until"] = 0.0
-            lockout_until = 0.0
-        st.session_state["auth_lockout_until"] = lockout_until
-        st.session_state["auth_failed_attempts"] = int(global_state["failed_attempts"])
-
-    if lockout_until > now:
-        remaining = math.ceil(lockout_until - now)
-        en_rem, hi_rem = _format_duration_bilingual(remaining)
-        st.error(
-            f"Too many wrong password attempts. All logins are locked for {en_rem}. Please wait before trying again. / "
-            f"बहुत ज़्यादा बार गलत पासवर्ड डाला गया। सभी लॉगिन {hi_rem} के लिए लॉक हैं।"
-        )
+    is_locked, lock_msg = get_login_lock_message()
+    if is_locked and lock_msg:
+        st.error(lock_msg)
         if st.button("Check Again / फिर से जांचें", width="stretch"):
             st.rerun()
         return False
@@ -1037,60 +1140,14 @@ def require_auth() -> bool:
         )
 
     if submitted:
-        if hmac.compare_digest(entered, expected_password):
-            reset_global_auth_state()
+        ok, err_msg = verify_app_password(entered)
+        if ok:
             st.session_state["auth_logged_in"] = True
-            st.session_state["auth_failed_attempts"] = 0
-            st.session_state["auth_lockout_until"] = 0.0
             st.session_state["auth_timed_out"] = False
             st.session_state["auth_last_activity"] = time.time()
             st.rerun()
-        else:
-            now = time.time()
-            error_msg = ""
-            with global_state["lock"]:
-                if float(global_state["lockout_until"]) > now:
-                    remaining = math.ceil(float(global_state["lockout_until"]) - now)
-                    en_rem, hi_rem = _format_duration_bilingual(remaining)
-                    st.session_state["auth_lockout_until"] = float(global_state["lockout_until"])
-                    error_msg = (
-                        f"Too many wrong password attempts. All logins are locked for {en_rem}. / "
-                        f"बहुत ज़्यादा बार गलत पासवर्ड डाला गया। सभी लॉगिन {hi_rem} के लिए लॉक हैं।"
-                    )
-                elif int(global_state["lockout_stage"]) > 0:
-                    stage = int(global_state["lockout_stage"])
-                    dur = ESCALATING_LOCKOUT_SECONDS[min(stage, len(ESCALATING_LOCKOUT_SECONDS) - 1)]
-                    global_state["lockout_until"] = now + dur
-                    global_state["lockout_stage"] = min(stage + 1, len(ESCALATING_LOCKOUT_SECONDS) - 1)
-                    global_state["failed_attempts"] = MAX_LOGIN_ATTEMPTS
-                    st.session_state["auth_failed_attempts"] = MAX_LOGIN_ATTEMPTS
-                    st.session_state["auth_lockout_until"] = global_state["lockout_until"]
-                    en_dur, hi_dur = _format_duration_bilingual(dur)
-                    error_msg = (
-                        f"Wrong password again. All logins locked for {en_dur}. / "
-                        f"फिर से गलत पासवर्ड। सभी लॉगिन {hi_dur} के लिए लॉक हैं।"
-                    )
-                else:
-                    attempts = int(global_state["failed_attempts"]) + 1
-                    global_state["failed_attempts"] = attempts
-                    st.session_state["auth_failed_attempts"] = attempts
-                    if attempts >= MAX_LOGIN_ATTEMPTS:
-                        dur = ESCALATING_LOCKOUT_SECONDS[0]
-                        global_state["lockout_until"] = now + dur
-                        global_state["lockout_stage"] = 1
-                        st.session_state["auth_lockout_until"] = global_state["lockout_until"]
-                        en_dur, hi_dur = _format_duration_bilingual(dur)
-                        error_msg = (
-                            f"5 wrong attempts. All logins locked for {en_dur}. / "
-                            f"5 बार गलत पासवर्ड। सभी लॉगिन {hi_dur} के लिए लॉक हैं।"
-                        )
-                    else:
-                        left = MAX_LOGIN_ATTEMPTS - attempts
-                        error_msg = (
-                            f"Wrong password. {left} attempt(s) left before lockout. / "
-                            f"गलत पासवर्ड। लॉक होने से पहले {left} मौका बाकी।"
-                        )
-            st.error(error_msg)
+        elif err_msg:
+            st.error(err_msg)
 
     return False
 

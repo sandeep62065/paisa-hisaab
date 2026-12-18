@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+import db
 import ui
 
 st.set_page_config(
@@ -94,7 +95,18 @@ pages = {
             title="Backup / बैकअप",
             icon="💾",
         ),
-    ],
+    ]
+    + (
+        [
+            st.Page(
+                "pages/restore.py",
+                title="Restore / बैकअप से वापसी",
+                icon="♻️",
+            )
+        ]
+        if db.is_restore_enabled()
+        else []
+    ),
     "Master Data": [
         st.Page(
             "pages/people.py",

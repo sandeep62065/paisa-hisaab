@@ -173,17 +173,10 @@ def main() -> None:
     c10.metric("Day Close Log", counts["ph_day_close_log"])
 
     excel_bytes = ui.build_excel_bytes(sheets)
-    today_str = db.get_ist_today().isoformat()
+    json_payload = db.build_json_backup_payload(raw_tables)
+    today_str = json_payload["exported_at_ist_date"]
     excel_filename = f"paisa_hisaab_backup_{today_str}.xlsx"
     json_filename = f"paisa_hisaab_backup_{today_str}.json"
-
-    json_payload = {
-        "exported_at_ist_date": today_str,
-        "tables": {
-            table_name: raw_tables.get(table_name, [])
-            for table_name in _TABLE_COLUMNS
-        },
-    }
     json_bytes = json.dumps(
         json_payload, indent=2, ensure_ascii=False, default=str
     ).encode("utf-8")

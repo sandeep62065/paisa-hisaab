@@ -15,6 +15,8 @@ A simple, fast, mobile- and laptop-friendly **personal & business money In/Out r
 - `step4.sql` — Safe incremental Step 4 SQL migration (Excel/CSV import batches & undo support).
 - `step5.sql` — Safe incremental Step 5 SQL migration (Counter Nikasi settlements & atomic RPCs).
 - `step6.sql` — Safe incremental Step 6 SQL migration (Day Close, append-only log, date-lock triggers).
+- `step9.sql` — Safe incremental Step 9 SQL migration (`ph_restore_backup` all-or-nothing JSON restore RPC).
+- `docs/danger/reset_for_restore_test.sql` — **DANGER** test-only table reset script with mandatory safety guard (never wired into app; never run on live data).
 - `importer.py` — Excel/CSV import parsing, validation, duplicate detection, and batch undo logic.
 - `pages/quick_entry.py` — **Quick Entry / तेज़ एंट्री** (main fast notebook-entry screen).
 - `pages/transactions.py` — **Transactions / सभी एंट्री** (filters, totals, edit/delete, Excel & CSV export).
@@ -26,7 +28,8 @@ A simple, fast, mobile- and laptop-friendly **personal & business money In/Out r
 - `pages/import_data.py` — **Import / इम्पोर्ट** (Excel/CSV batch import with preview and undo).
 - `pages/people.py` — **People / लोग** (add, edit, activate/deactivate people).
 - `pages/categories.py` — **Categories / श्रेणियाँ** (add, edit, activate/deactivate categories).
-- `pages/backup.py` — **Backup / बैकअप** (one-click multi-sheet Excel & JSON backup).
+- `pages/backup.py` — **Backup / बैकअप** (one-click multi-sheet Excel & manifest-enabled JSON backup).
+- `pages/restore.py` — **Restore / बैकअप से वापसी** (disabled by default via `ENABLE_RESTORE`; validate, atomic restore on empty DB, verify).
 - `.streamlit/secrets.example.toml` — Safe template file with placeholders only (**never commit `.streamlit/secrets.toml`**).
 
 ---
@@ -113,7 +116,31 @@ When Streamlit starts, it prints a **Network URL** (for example `http://192.168.
 
 ## Security Notes
 
-- **Strong Password (14+ characters):** Use a long `APP_PASSWORD` (at least 14 characters combining letters, numbers, and symbols). The app compares passwords with `hmac.compare_digest`, never logs typed passwords, enforces a **server-wide escalating lockout** (`5 -> 10 -> 30 -> 60 minutes` after 5 wrong attempts across all browser sessions), and auto-logs out after **60 minutes of inactivity**.
-- **Keep GitHub Repo Private:** Never switch the repo to public unless intentional, and never commit `.streamlit/secrets.toml` or `.env`.
+- **Strong Password (14+ characters):** Use a long `APP_PASSWORD` (at least 14 characters combining letters, numbers, and symbols). The app compares passwords with `hmac.compare_digest` (via one shared `verify_app_password` check), never logs typed passwords, enforces a **server-wide escalating lockout** (`5 -> 10 -> 30 minutes` cap after 5 wrong attempts across all browser sessions, resetting after 60 minutes without failures), and auto-logs out after **60 minutes of inactivity**.
+- **Keep GitHub Repo Private (or Secrets Strictly Outside Code):** Never commit `.streamlit/secrets.toml` or `.env`, and keep `ENABLE_RESTORE` off except during an actual restore.
 - **Weekly Backups:** Free Supabase plans do not include automatic daily backups. Open **Backup / बैकअप** once a week and save both Excel and JSON backups to your PC/Google Drive/pen drive.
 - **Rotate Keys Immediately If Leaked:** If `SUPABASE_SECRET_KEY` or `APP_PASSWORD` is ever pasted into chat, screenshots, or GitHub by mistake, immediately regenerate/rotate the Secret key in Supabase (**Project Settings -> API Keys**), change `APP_PASSWORD`, and update both `.streamlit/secrets.toml` and Streamlit Cloud **Secrets**.
+
+---
+
+## Restore (If Database Is Lost)
+
+> **Disabled by Default:** The **Restore / बैकअप से वापसी** page is hidden from the menu and `ph_restore_backup` refuses to run unless `ENABLE_RESTORE = "true"` is explicitly set in `.streamlit/secrets.toml` (or Streamlit Cloud Secrets / environment variable).
+
+1. **Create a NEW Supabase Project** and copy its `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (`sb_secret_...`).
+2. **Run ALL SQL migrations in order** inside the new project's **Supabase SQL Editor**:
+   - `schema.sql` -> `step2.sql` -> `step3.sql` -> `step4.sql` -> `step5.sql` -> `step6.sql` -> `step9.sql`.
+3. **Point the app to the new database & switch Restore ON temporarily:**
+   - Update `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in `.streamlit/secrets.toml` (or Streamlit Cloud **Secrets**).
+   - Add:
+     ```toml
+     ENABLE_RESTORE = "true"
+     ```
+4. **Validate, Restore, and Verify:**
+   - Log in with `APP_PASSWORD` and open **Restore / बैकअप से वापसी** from the sidebar.
+   - Upload your saved `paisa_hisaab_backup_YYYY-MM-DD.json` file.
+   - **Step 1 (Validate):** Confirm file size (`<= 2.0 MB`), row counts (`<= 10,000`), manifest, unique IDs, and references all show **PASS**.
+   - **Step 2 (Restore):** Confirm the target database is empty/untouched defaults, type **`RESTORE`**, re-enter **`APP_PASSWORD`**, and click **Restore All Data Now**. *(If the DB call fails or times out, PostgreSQL rolls back cleanly so nothing is half-saved.)*
+   - **Step 3 (Verify):** Confirm all table counts, wallet balances, Total In/Out, Counter Nikasi statuses, and closed dates show **PASS**.
+5. **Switch Restore OFF immediately afterwards:**
+   - Remove `ENABLE_RESTORE = "true"` (or change it to `"false"`) in `.streamlit/secrets.toml` / Streamlit Cloud **Secrets** and save/restart. The Restore page will disappear from the menu again.

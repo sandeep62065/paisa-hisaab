@@ -576,9 +576,9 @@ def test_login_global_lockout_escalating_and_auto_logout() -> None:
         assert len(at3.text_input) == 0
         assert any("locked for" in e.value.lower() for e in at3.error)
 
-        # 2. Escalating lock durations (5m -> 10m -> 30m -> 60m) when failures continue
+        # 2. Escalating lock durations capped at 30 minutes (5m -> 10m -> 30m -> 30m)
         state = ui._get_global_auth_state()
-        for expected_phrase in ("10 minutes", "30 minutes", "60 minutes", "60 minutes"):
+        for expected_phrase in ("10 minutes", "30 minutes", "30 minutes"):
             state["lockout_until"] = _real_time.time() - 1.0
             at_esc = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=10)
             at_esc.run()
@@ -586,6 +586,17 @@ def test_login_global_lockout_escalating_and_auto_logout() -> None:
             at_esc.text_input[0].set_value("still_wrong")
             at_esc.button[0].click().run()
             assert any(expected_phrase in e.value for e in at_esc.error)
+
+        # 2b. 60 minutes without any failed attempt resets counter & lockout stage to 0
+        state["lockout_until"] = _real_time.time() - 1.0
+        state["last_failed_at"] = _real_time.time() - (ui.FAILURE_RESET_INACTIVITY_SECONDS + 10)
+        at_quiet = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=10)
+        at_quiet.run()
+        assert state["failed_attempts"] == 0
+        assert state["lockout_stage"] == 0
+        at_quiet.text_input[0].set_value("single_wrong_after_quiet")
+        at_quiet.button[0].click().run()
+        assert any("4 attempt(s) left" in e.value for e in at_quiet.error)
 
         # 3. Correct login resets global failed attempts & escalation stage back to 0
         state["lockout_until"] = _real_time.time() - 1.0
@@ -648,6 +659,7 @@ def test_quick_entry_and_person_required() -> None:
         patch("db.fetch_people", return_value=fake_people),
         patch("db.fetch_accounts", return_value=_sample_accounts()),
         patch("db.fetch_recent_transactions", return_value=[]),
+        patch("db.get_closed_dates", return_value=set()),
         patch("db.insert_transaction", side_effect=fake_insert),
     ):
         at.run()
@@ -710,6 +722,7 @@ def test_transactions_csv_and_excel_export() -> None:
         patch("db.fetch_accounts", return_value=_sample_accounts()),
         patch("db.fetch_transactions", return_value=fake_txns),
         patch("db.get_transaction_nikasi_lock_reason", return_value=None),
+        patch("db.get_closed_dates", return_value=set()),
     ):
         at.run()
         assert not at.exception
@@ -780,15 +793,16 @@ def test_backup_excel_and_json_export() -> None:
         assert any("JSON" in lbl for lbl in labels)
         assert len(at.metric) == 10
 
-        serialized = json.dumps(
-            {
-                "exported_at_ist_date": db.get_ist_today().isoformat(),
-                "tables": fake_tables,
-            },
-            ensure_ascii=False,
-            default=str,
-        )
+        payload_obj = db.build_json_backup_payload(fake_tables)
+        serialized = json.dumps(payload_obj, ensure_ascii=False, default=str)
         parsed = json.loads(serialized)
+        assert "manifest" in parsed
+        assert parsed["manifest"]["format_version"] == 1
+        assert "created_at_ist" in parsed["manifest"]
+        assert parsed["manifest"]["total_in"] == "500.00"
+        assert parsed["manifest"]["total_out"] == "0.00"
+        assert parsed["manifest"]["row_counts"]["ph_transactions"] == 1
+        assert len(parsed["manifest"]["wallet_balances"]) == len(_sample_accounts())
         assert set(parsed["tables"].keys()) == {
             "ph_transactions",
             "ph_categories",
@@ -2223,6 +2237,633 @@ def test_all_pages_render_and_xss_under_every_theme() -> None:
                     assert xss_bold not in rendered
 
 
+# ---------------------------------------------------------------------------
+# Step 9 Restore Tests
+# ---------------------------------------------------------------------------
+
+
+def _parse_sql_defined_columns() -> dict[str, set[str]]:
+    """Parse real CREATE TABLE & ALTER TABLE ADD COLUMN definitions from schema.sql + step2..6.sql."""
+    import re
+
+    sql_files = [
+        "schema.sql",
+        "step2.sql",
+        "step3.sql",
+        "step4.sql",
+        "step5.sql",
+        "step6.sql",
+    ]
+    tables: dict[str, set[str]] = {}
+    for fname in sql_files:
+        text = (PROJECT_DIR / fname).read_text(encoding="utf-8")
+        # Strip -- line comments so words inside comments never confuse table parsing
+        cleaned = "\n".join(
+            re.sub(r"--.*$", "", line) for line in text.splitlines()
+        )
+        for m in re.finditer(
+            r"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+(?:public\.)?(ph_[a-z_]+)\s*\((.*?)\)\s*;",
+            cleaned,
+            flags=re.IGNORECASE | re.DOTALL,
+        ):
+            tname = m.group(1)
+            body = m.group(2)
+            cols = tables.setdefault(tname, set())
+            # Split top-level comma-separated items
+            depth = 0
+            cur: list[str] = []
+            parts: list[str] = []
+            for ch in body:
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                if ch == "," and depth == 0:
+                    parts.append("".join(cur))
+                    cur = []
+                else:
+                    cur.append(ch)
+            if cur:
+                parts.append("".join(cur))
+            for item in parts:
+                stmt = item.strip()
+                if not stmt:
+                    continue
+                first_word = stmt.split()[0].upper()
+                if first_word in ("CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK", "FOREIGN"):
+                    continue
+                cols.add(stmt.split()[0])
+
+        for m in re.finditer(
+            r"ALTER\s+TABLE\s+(?:public\.)?(ph_[a-z_]+)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+([a-z_]+)\b",
+            cleaned,
+            flags=re.IGNORECASE,
+        ):
+            tname, col = m.group(1), m.group(2)
+            tables.setdefault(tname, set()).add(col)
+
+    return tables
+
+
+def test_sql_schema_backup_and_restore_column_completeness() -> None:
+    import ast
+    import re
+
+    real_cols = _parse_sql_defined_columns()
+    assert set(real_cols.keys()) == set(db.BACKUP_TABLE_ORDER)
+
+    # 1. Parse pages/backup.py _TABLE_COLUMNS without executing Streamlit runtime
+    backup_src = (PROJECT_DIR / "pages/backup.py").read_text(encoding="utf-8")
+    tree = ast.parse(backup_src)
+    backup_cols: dict[str, list[str]] = {}
+    for node in tree.body:
+        target_name = None
+        val_node = None
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            target_name = node.target.id
+            val_node = node.value
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            target_name = node.targets[0].id
+            val_node = node.value
+        if target_name == "_TABLE_COLUMNS" and val_node is not None:
+            backup_cols = ast.literal_eval(val_node)
+            break
+    assert set(backup_cols.keys()) == set(real_cols.keys())
+
+    # 2. Parse step9.sql ph_restore_backup INSERT INTO public.<table> (...) column lists
+    step9_sql = (PROJECT_DIR / "step9.sql").read_text(encoding="utf-8")
+    insert_cols: dict[str, list[str]] = {}
+    for m in re.finditer(
+        r"INSERT\s+INTO\s+public\.(ph_[a-z_]+)\s*\((.*?)\)\s*SELECT\b",
+        step9_sql,
+        flags=re.IGNORECASE | re.DOTALL,
+    ):
+        tname = m.group(1)
+        cols = [c.strip() for c in m.group(2).split(",") if c.strip()]
+        insert_cols[tname] = cols
+
+    assert set(insert_cols.keys()) == set(real_cols.keys())
+
+    for tname, expected_set in real_cols.items():
+        assert set(db.BACKUP_TABLE_COLUMNS[tname]) == expected_set, (
+            f"db.BACKUP_TABLE_COLUMNS[{tname}] mismatch: {set(db.BACKUP_TABLE_COLUMNS[tname]) ^ expected_set}"
+        )
+        assert set(backup_cols[tname]) == expected_set, (
+            f"backup.py _TABLE_COLUMNS[{tname}] mismatch: {set(backup_cols[tname]) ^ expected_set}"
+        )
+        assert set(insert_cols[tname]) == expected_set, (
+            f"step9.sql INSERT[{tname}] mismatch: {set(insert_cols[tname]) ^ expected_set}"
+        )
+
+    # 3. Pre-delete checks, post-insert row count verification & service_role-only grants
+    assert "DELETE FROM public.ph_categories" in step9_sql
+    del_pos = step9_sql.index("DELETE FROM public.ph_categories")
+    pre_del = step9_sql[:del_pos]
+    for prot_cat in db.PROTECTED_REPORT_CATEGORIES:
+        assert prot_cat in pre_del
+    assert "account_type' = 'Cash'" in pre_del
+    assert "ROW_COUNT" in step9_sql[del_pos:]
+    assert "jsonb_array_length(v_transactions)" in step9_sql[del_pos:]
+    assert "GRANT EXECUTE ON FUNCTION public.ph_restore_backup(jsonb, boolean) TO service_role" in step9_sql
+
+    # 4. Danger reset file lives in docs/danger/, starts with DO $$ RAISE EXCEPTION, and is never wired into app
+    danger_sql = (PROJECT_DIR / "docs/danger/reset_for_restore_test.sql").read_text(encoding="utf-8")
+    assert "DO $$" in danger_sql
+    assert "Remove this guard only if you are sure you are on TEST data" in danger_sql
+    assert danger_sql.index("RAISE EXCEPTION") < danger_sql.index("TRUNCATE TABLE")
+    for py_path in list(PROJECT_DIR.glob("*.py")) + list((PROJECT_DIR / "pages").glob("*.py")):
+        assert "reset_for_restore_test" not in py_path.read_text(encoding="utf-8")
+
+
+def test_restore_enable_toggle_and_single_password_check() -> None:
+    fake_cats = [{"id": "c1", "name": "Business / व्यापार", "direction_type": "Both", "is_active": True}]
+    fake_summary = {"total_in": Decimal("0.00"), "total_out": Decimal("0.00"), "net": Decimal("0.00")}
+
+    # 1. Disabled by default (ENABLE_RESTORE missing or false)
+    with patch("db.get_setting", side_effect=lambda k: "secret123" if k == "APP_PASSWORD" else None):
+        assert db.is_restore_enabled() is False
+        at_off = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=15)
+        at_off.session_state["auth_logged_in"] = True
+        with (
+            patch("db.fetch_today_summary", return_value=fake_summary),
+            patch("db.fetch_categories", return_value=fake_cats),
+            patch("db.fetch_people", return_value=[]),
+            patch("db.fetch_accounts", return_value=_sample_accounts()),
+            patch("db.fetch_recent_transactions", return_value=[]),
+        ):
+            at_off.run()
+            assert not at_off.exception
+
+        # Direct page load also refuses when disabled
+        at_page_off = AppTest.from_file(str(PROJECT_DIR / "pages/restore.py"), default_timeout=10)
+        at_page_off.session_state["auth_logged_in"] = True
+        at_page_off.run()
+        assert any("disabled by default" in e.value.lower() for e in at_page_off.error)
+
+        # db.restore_backup_json refuses when disabled
+        with pytest.raises(db.RestoreError, match="disabled by default"):
+            db.restore_backup_json({"tables": {t: [] for t in db.BACKUP_TABLE_ORDER}})
+
+    # 2. Enabled when ENABLE_RESTORE = "true"
+    with patch(
+        "db.get_setting",
+        side_effect=lambda k: "true" if k == "ENABLE_RESTORE" else ("secret123" if k == "APP_PASSWORD" else None),
+    ):
+        assert db.is_restore_enabled() is True
+        at_on = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=15)
+        at_on.session_state["auth_logged_in"] = True
+        with (
+            patch("db.fetch_today_summary", return_value=fake_summary),
+            patch("db.fetch_categories", return_value=fake_cats),
+            patch("db.fetch_people", return_value=[]),
+            patch("db.fetch_accounts", return_value=_sample_accounts()),
+            patch("db.fetch_recent_transactions", return_value=[]),
+        ):
+            at_on.run()
+            assert not at_on.exception
+
+    # 3. Single shared password comparison function (only ui.verify_app_password uses hmac.compare_digest)
+    restore_src = (PROJECT_DIR / "pages/restore.py").read_text(encoding="utf-8")
+    assert "hmac.compare_digest" not in restore_src
+    assert "ui.verify_app_password(" in restore_src
+
+
+def _build_rich_backup_tables() -> dict[str, list[dict]]:
+    import uuid
+
+    def u(n: int) -> str:
+        return str(uuid.UUID(int=n))
+
+    cat_names = sorted(db.SEEDED_DEFAULT_CATEGORIES, key=lambda x: x[0])
+    cats = [
+        {
+            "id": u(100 + i),
+            "name": cname,
+            "direction_type": dtype,
+            "is_active": True,
+            "created_at": "2026-12-01T00:00:00Z",
+        }
+        for i, (cname, dtype) in enumerate(cat_names, start=1)
+    ]
+    cat_id = {c["name"]: c["id"] for c in cats}
+
+    cash_id, bank_id, upi_id = u(201), u(202), u(203)
+    accounts = [
+        {
+            "id": cash_id,
+            "name": "Cash / नकद",
+            "account_type": "Cash",
+            "opening_balance": 5000.0,
+            "opening_date": "2026-12-01",
+            "is_active": True,
+            "created_at": "2026-12-01T00:00:00Z",
+        },
+        {
+            "id": bank_id,
+            "name": "Bank / बैंक",
+            "account_type": "Bank",
+            "opening_balance": 10000.0,
+            "opening_date": "2026-12-01",
+            "is_active": True,
+            "created_at": "2026-12-01T00:00:00Z",
+        },
+        {
+            "id": upi_id,
+            "name": "UPI",
+            "account_type": "UPI",
+            "opening_balance": 0.0,
+            "opening_date": None,
+            "is_active": True,
+            "created_at": "2026-12-01T00:00:00Z",
+        },
+    ]
+
+    p1, p2 = u(301), u(302)
+    people = [
+        {
+            "id": p1,
+            "name": "Ramesh Kumar",
+            "mobile": "9876543210",
+            "person_type": "Staff",
+            "is_active": True,
+            "created_at": "2026-12-01T00:00:00Z",
+        },
+        {
+            "id": p2,
+            "name": "Suresh Trader",
+            "mobile": "9123456789",
+            "person_type": "Party",
+            "is_active": True,
+            "created_at": "2026-12-01T00:00:00Z",
+        },
+    ]
+
+    batch1 = u(401)
+    batches = [
+        {
+            "id": batch1,
+            "created_at": "2026-12-10T10:00:00Z",
+            "file_name": "notebook_dec.xlsx",
+            "rows_total": 1,
+            "rows_imported": 1,
+            "rows_skipped": 0,
+            "status": "Imported",
+            "undone_at": None,
+        }
+    ]
+
+    tx_sale = u(501)
+    tx_nikasi_1 = u(502)
+    tx_nikasi_ret = u(503)
+    tx_nikasi_2 = u(504)
+    tx_udhaar = u(505)
+    transactions = [
+        {
+            "id": tx_sale,
+            "txn_date": "2026-12-10",
+            "direction": "In",
+            "amount": 3000.0,
+            "category_id": cat_id["Business / व्यापार"],
+            "person_id": None,
+            "account_id": cash_id,
+            "import_batch_id": batch1,
+            "payment_mode": "Cash",
+            "purpose": "Counter sale",
+            "remarks": None,
+            "created_at": "2026-12-10T10:05:00Z",
+            "updated_at": None,
+        },
+        {
+            "id": tx_nikasi_1,
+            "txn_date": "2026-12-10",
+            "direction": "Out",
+            "amount": 2000.0,
+            "category_id": cat_id[db.CAT_COUNTER_NIKASI],
+            "person_id": p1,
+            "account_id": cash_id,
+            "import_batch_id": None,
+            "payment_mode": "Cash",
+            "purpose": "Market purchase",
+            "remarks": None,
+            "created_at": "2026-12-10T11:00:00Z",
+            "updated_at": None,
+        },
+        {
+            "id": tx_nikasi_ret,
+            "txn_date": "2026-12-10",
+            "direction": "In",
+            "amount": 800.0,
+            "category_id": cat_id[db.CAT_NIKASI_WAPAS],
+            "person_id": p1,
+            "account_id": cash_id,
+            "import_batch_id": None,
+            "payment_mode": "Cash",
+            "purpose": "Nikasi Wapas (Market purchase)",
+            "remarks": "Cash left",
+            "created_at": "2026-12-10T15:00:00Z",
+            "updated_at": None,
+        },
+        {
+            "id": tx_nikasi_2,
+            "txn_date": "2026-12-11",
+            "direction": "Out",
+            "amount": 1000.0,
+            "category_id": cat_id[db.CAT_COUNTER_NIKASI],
+            "person_id": p1,
+            "account_id": cash_id,
+            "import_batch_id": None,
+            "payment_mode": "Cash",
+            "purpose": "Fuel",
+            "remarks": None,
+            "created_at": "2026-12-11T09:00:00Z",
+            "updated_at": None,
+        },
+        {
+            "id": tx_udhaar,
+            "txn_date": "2026-12-11",
+            "direction": "Out",
+            "amount": 1500.0,
+            "category_id": cat_id[db.CAT_UDHAAR_DIYA],
+            "person_id": p2,
+            "account_id": upi_id,
+            "import_batch_id": None,
+            "payment_mode": "UPI",
+            "purpose": "Short loan",
+            "remarks": None,
+            "created_at": "2026-12-11T12:00:00Z",
+            "updated_at": None,
+        },
+    ]
+
+    opening_balances = [
+        {
+            "id": u(601),
+            "person_id": p2,
+            "kind": "Lena",
+            "amount": 4000.0,
+            "as_of": "2026-12-01",
+            "remarks": "Old bill",
+            "created_at": "2026-12-01T00:00:00Z",
+        }
+    ]
+
+    transfers = [
+        {
+            "id": u(701),
+            "transfer_date": "2026-12-10",
+            "from_account_id": cash_id,
+            "to_account_id": bank_id,
+            "amount": 500.0,
+            "remarks": "Bank deposit",
+            "created_at": "2026-12-10T17:00:00Z",
+        }
+    ]
+
+    settlements = [
+        {
+            "id": u(801),
+            "nikasi_txn_id": tx_nikasi_1,
+            "settle_date": "2026-12-10",
+            "settle_type": "Returned",
+            "amount": 800.0,
+            "wallet_id": cash_id,
+            "return_txn_id": tx_nikasi_ret,
+            "remarks": "Cash left",
+            "created_at": "2026-12-10T15:00:00Z",
+        },
+        {
+            "id": u(802),
+            "nikasi_txn_id": tx_nikasi_1,
+            "settle_date": "2026-12-11",
+            "settle_type": "Adjusted",
+            "amount": 500.0,
+            "wallet_id": None,
+            "return_txn_id": None,
+            "remarks": "Adjusted in salary",
+            "created_at": "2026-12-11T18:00:00Z",
+        },
+    ]
+
+    # Note: 2026-12-10 was Closed, so inserting transactions/transfers BEFORE day_closes is critical!
+    day_closes = [
+        {
+            "id": u(901),
+            "close_date": "2026-12-10",
+            "wallet_id": cash_id,
+            "opening_cash": 5000.0,
+            "total_in": 3800.0,
+            "total_out": 2000.0,
+            "transfers_in": 0.0,
+            "transfers_out": 500.0,
+            "expected_cash": 6300.0,
+            "actual_cash": 6300.0,
+            "difference": 0.0,
+            "remarks": None,
+            "status": "Closed",
+            "closed_at": "2026-12-10T21:00:00Z",
+            "reopened_at": None,
+        }
+    ]
+    day_close_log = [
+        {
+            "id": u(1001),
+            "close_date": "2026-12-10",
+            "action": "Closed",
+            "reason": None,
+            "expected_cash": 6300.0,
+            "actual_cash": 6300.0,
+            "difference": 0.0,
+            "created_at": "2026-12-10T21:00:00Z",
+        }
+    ]
+    return {
+        "ph_people": people,
+        "ph_categories": cats,
+        "ph_accounts": accounts,
+        "ph_import_batches": batches,
+        "ph_transactions": transactions,
+        "ph_opening_balances": opening_balances,
+        "ph_transfers": transfers,
+        "ph_nikasi_settlements": settlements,
+        "ph_day_closes": day_closes,
+        "ph_day_close_log": day_close_log,
+    }
+
+
+def test_restore_validation_errors_and_legacy_backup() -> None:
+    rich_tables = _build_rich_backup_tables()
+    payload = db.build_json_backup_payload(rich_tables)
+
+    # 1. Corrupted JSON
+    res_bad = db.validate_backup_payload(b"{not-valid-json")
+    assert res_bad["ok"] is False
+
+    # 2. Missing column
+    bad_col_payload = json.loads(json.dumps(payload, default=str))
+    del bad_col_payload["tables"]["ph_transactions"][0]["amount"]
+    res_col = db.validate_backup_payload(json.dumps(bad_col_payload).encode("utf-8"))
+    assert res_col["ok"] is False
+    assert any("missing columns" in e.lower() for e in res_col["errors"])
+
+    # 3. Wrong foreign-key reference
+    bad_ref_payload = json.loads(json.dumps(payload, default=str))
+    bad_ref_payload["tables"]["ph_transactions"][0]["category_id"] = "00000000-0000-0000-0000-999999999999"
+    res_ref = db.validate_backup_payload(json.dumps(bad_ref_payload).encode("utf-8"))
+    assert res_ref["ok"] is False
+    assert any("category_id" in e for e in res_ref["errors"])
+
+    # 4. Missing protected category & missing Cash wallet
+    bad_cat_payload = json.loads(json.dumps(payload, default=str))
+    bad_cat_payload["tables"]["ph_categories"] = [
+        c for c in bad_cat_payload["tables"]["ph_categories"] if c["name"] != db.CAT_COUNTER_NIKASI
+    ]
+    res_cat = db.validate_backup_payload(json.dumps(bad_cat_payload).encode("utf-8"))
+    assert res_cat["ok"] is False
+
+    bad_cash_payload = json.loads(json.dumps(payload, default=str))
+    bad_cash_payload["tables"]["ph_accounts"] = [
+        a for a in bad_cash_payload["tables"]["ph_accounts"] if a["account_type"] != "Cash"
+    ]
+    res_cash = db.validate_backup_payload(json.dumps(bad_cash_payload).encode("utf-8"))
+    assert res_cash["ok"] is False
+
+    # 5. Size limit refusal
+    with patch("db.RESTORE_MAX_BYTES", 200):
+        res_big = db.validate_backup_payload(json.dumps(payload, default=str).encode("utf-8"))
+        assert res_big["ok"] is False
+        assert any("size limit" in e.lower() for e in res_big["errors"])
+
+    # 6. Older backup without manifest is accepted with a clear warning
+    legacy_payload = {"exported_at_ist_date": "2026-12-12", "tables": payload["tables"]}
+    res_legacy = db.validate_backup_payload(json.dumps(legacy_payload, default=str).encode("utf-8"))
+    assert res_legacy["ok"] is True
+    assert res_legacy["has_manifest"] is False
+    assert any("without manifest" in w.lower() for w in res_legacy["warnings"])
+
+
+def test_restore_full_roundtrip_and_guards() -> None:
+    rich_tables = _build_rich_backup_tables()
+    backup_payload = db.build_json_backup_payload(rich_tables)
+    backup_bytes = json.dumps(backup_payload, indent=2, ensure_ascii=False, default=str).encode("utf-8")
+
+    # Seeded defaults (untouched schema.sql state)
+    import uuid
+
+    seeded_cats = [
+        {"id": str(uuid.uuid4()), "name": cname, "direction_type": dtype, "is_active": True, "created_at": "2026-12-18T00:00:00Z"}
+        for cname, dtype in sorted(db.SEEDED_DEFAULT_CATEGORIES, key=lambda x: x[0])
+    ]
+    seeded_accs = [
+        {"id": str(uuid.uuid4()), "name": wname, "account_type": wtype, "opening_balance": 0.0, "opening_date": None, "is_active": True, "created_at": "2026-12-18T00:00:00Z"}
+        for wname, wtype in sorted(db.SEEDED_DEFAULT_WALLETS, key=lambda x: x[0])
+    ]
+
+    # Mocked target DB starts with untouched schema.sql defaults (all operational tables empty)
+    mock_db: dict[str, list[dict]] = {t: [] for t in db.BACKUP_TABLE_ORDER}
+    mock_db["ph_categories"] = list(seeded_cats)
+    mock_db["ph_accounts"] = list(seeded_accs)
+
+    # 1. Non-empty database refusal
+    non_empty_db = {t: list(rows) for t, rows in mock_db.items()}
+    non_empty_db["ph_transactions"] = [rich_tables["ph_transactions"][0]]
+    ok_empty, msg_empty, _ = db.check_restore_target_empty(non_empty_db)
+    assert ok_empty is False
+    assert "already contains data" in msg_empty.lower()
+
+    # 2. Fake atomic RPC simulating dependency-order inserts & Day Close trigger enforcement
+    class _FakeResp:
+        def __init__(self, data):
+            self.data = data
+
+    class _FakeRpcCall:
+        def __init__(self, fn_name: str, params: dict):
+            self.fn_name = fn_name
+            self.params = params
+
+        def execute(self):
+            assert self.fn_name == "ph_restore_backup"
+            assert self.params["p_enabled"] is True
+            ok_tgt, err_tgt, _ = db.check_restore_target_empty(mock_db)
+            if not ok_tgt:
+                raise RuntimeError(err_tgt)
+            src_tables = self.params["p_payload"]["tables"]
+            # Simulate dependency-order insertion (day_closes MUST come after transactions/transfers/settlements)
+            closed_so_far: set[str] = set()
+            mock_db["ph_categories"] = []
+            mock_db["ph_accounts"] = []
+            for tname in db.BACKUP_TABLE_ORDER:
+                rows = [dict(r) for r in src_tables[tname]]
+                if tname == "ph_transactions":
+                    assert all(r["txn_date"] not in closed_so_far for r in rows)
+                if tname == "ph_day_closes":
+                    closed_so_far.update(r["close_date"] for r in rows if r["status"] == "Closed")
+                mock_db[tname] = rows
+            return _FakeResp({t: len(mock_db[t]) for t in db.BACKUP_TABLE_ORDER})
+
+    class _FakeClient:
+        def rpc(self, fn_name: str, params: dict):
+            return _FakeRpcCall(fn_name, params)
+
+    def _get_setting(key: str):
+        if key == "ENABLE_RESTORE":
+            return "true"
+        if key == "APP_PASSWORD":
+            return "restore_test_pw_14"
+        return None
+
+    with (
+        patch("db.get_setting", side_effect=_get_setting),
+        patch("db.fetch_all_tables_for_backup", side_effect=lambda: {k: list(v) for k, v in mock_db.items()}),
+        patch("db.get_supabase", return_value=_FakeClient()),
+    ):
+        at = AppTest.from_file(str(PROJECT_DIR / "pages/restore.py"), default_timeout=15)
+        at.session_state["auth_logged_in"] = True
+        at.run()
+        assert not at.exception
+
+        # Upload backup JSON -> Step 1 Validate renders PASS
+        at.get("file_uploader")[0].upload("paisa_hisaab_backup.json", backup_bytes, "application/json").run()
+        assert not at.exception
+        assert any("Validation PASSED" in s.value for s in at.success)
+
+        # Wrong password uses shared ui.verify_app_password & updates global lockout
+        at.text_input(key="rst_confirm_word").set_value("RESTORE")
+        at.text_input(key="rst_password").set_value("wrong_pw")
+        at.button(key="rst_submit_btn").click().run()
+        assert any("4 attempt(s) left" in e.value for e in at.error)
+
+        # Correct password executes atomic Restore & Step 3 Verify
+        at.text_input(key="rst_confirm_word").set_value("RESTORE")
+        at.text_input(key="rst_password").set_value("restore_test_pw_14")
+        at.button(key="rst_submit_btn").click().run()
+        assert not at.exception
+        assert any("Verification PASSED" in s.value for s in at.success)
+
+        # Compare EVERY table, original UUID id, wallet balance, and Counter Nikasi status
+        for tname in db.BACKUP_TABLE_ORDER:
+            exp_ids = [r["id"] for r in rich_tables[tname]]
+            act_ids = [r["id"] for r in mock_db[tname]]
+            assert act_ids == exp_ids, f"ID mismatch after restore in {tname}"
+
+        exp_snap = db.compute_backup_snapshot(rich_tables)
+        act_snap = db.compute_backup_snapshot(mock_db)
+        assert act_snap == exp_snap
+
+        # Verify Cash wallet balance = 5000 + 3000 - 2000 + 800 - 1000 - 500 = 5300.00
+        cash_bal = next(w["balance"] for w in act_snap["wallet_balances"] if w["account_type"] == "Cash")
+        assert cash_bal == "5300.00"
+        # Bank = 10000 + 500 = 10500.00; UPI = -1500.00
+        bank_bal = next(w["balance"] for w in act_snap["wallet_balances"] if w["account_type"] == "Bank")
+        upi_bal = next(w["balance"] for w in act_snap["wallet_balances"] if w["account_type"] == "UPI")
+        assert bank_bal == "10500.00"
+        assert upi_bal == "-1500.00"
+
+        # Double click / second restore attempt is refused because DB is now non-empty
+        assert any("already contains data" in e.value.lower() for e in at.error)
+        with pytest.raises(db.RestoreError, match="already contains data"):
+            db.restore_backup_json(backup_payload, raw_bytes_len=len(backup_bytes))
+
+
 def test_style_definitions_and_chooser() -> None:
     assert ui.DEFAULT_STYLE == "Modern Cards"
     assert list(ui.STYLES.keys()) == ["Modern Cards"]
@@ -2436,3 +3077,630 @@ def test_all_pages_render_and_xss_under_every_style() -> None:
                 if page_file == "pages/quick_entry.py":
                     assert "&lt;b&gt;x&lt;/b&gt;" in rendered
                     assert xss_bold not in rendered
+
+
+# ---------------------------------------------------------------------------
+# Step 9 Restore Tests
+# ---------------------------------------------------------------------------
+
+
+def _parse_sql_defined_columns() -> dict[str, set[str]]:
+    """Parse real CREATE TABLE & ALTER TABLE ADD COLUMN definitions from schema.sql + step2..6.sql."""
+    import re
+
+    sql_files = [
+        "schema.sql",
+        "step2.sql",
+        "step3.sql",
+        "step4.sql",
+        "step5.sql",
+        "step6.sql",
+    ]
+    tables: dict[str, set[str]] = {}
+    for fname in sql_files:
+        text = (PROJECT_DIR / fname).read_text(encoding="utf-8")
+        # Strip -- line comments so words inside comments never confuse table parsing
+        cleaned = "\n".join(
+            re.sub(r"--.*$", "", line) for line in text.splitlines()
+        )
+        for m in re.finditer(
+            r"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+(?:public\.)?(ph_[a-z_]+)\s*\((.*?)\)\s*;",
+            cleaned,
+            flags=re.IGNORECASE | re.DOTALL,
+        ):
+            tname = m.group(1)
+            body = m.group(2)
+            cols = tables.setdefault(tname, set())
+            # Split top-level comma-separated items
+            depth = 0
+            cur: list[str] = []
+            parts: list[str] = []
+            for ch in body:
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                if ch == "," and depth == 0:
+                    parts.append("".join(cur))
+                    cur = []
+                else:
+                    cur.append(ch)
+            if cur:
+                parts.append("".join(cur))
+            for item in parts:
+                stmt = item.strip()
+                if not stmt:
+                    continue
+                first_word = stmt.split()[0].upper()
+                if first_word in ("CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK", "FOREIGN"):
+                    continue
+                cols.add(stmt.split()[0])
+
+        for m in re.finditer(
+            r"ALTER\s+TABLE\s+(?:public\.)?(ph_[a-z_]+)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+([a-z_]+)\b",
+            cleaned,
+            flags=re.IGNORECASE,
+        ):
+            tname, col = m.group(1), m.group(2)
+            tables.setdefault(tname, set()).add(col)
+
+    return tables
+
+
+def test_sql_schema_backup_and_restore_column_completeness() -> None:
+    import ast
+    import re
+
+    real_cols = _parse_sql_defined_columns()
+    assert set(real_cols.keys()) == set(db.BACKUP_TABLE_ORDER)
+
+    # 1. Parse pages/backup.py _TABLE_COLUMNS without executing Streamlit runtime
+    backup_src = (PROJECT_DIR / "pages/backup.py").read_text(encoding="utf-8")
+    tree = ast.parse(backup_src)
+    backup_cols: dict[str, list[str]] = {}
+    for node in tree.body:
+        target_name = None
+        val_node = None
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            target_name = node.target.id
+            val_node = node.value
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            target_name = node.targets[0].id
+            val_node = node.value
+        if target_name == "_TABLE_COLUMNS" and val_node is not None:
+            backup_cols = ast.literal_eval(val_node)
+            break
+    assert set(backup_cols.keys()) == set(real_cols.keys())
+
+    # 2. Parse step9.sql ph_restore_backup INSERT INTO public.<table> (...) column lists
+    step9_sql = (PROJECT_DIR / "step9.sql").read_text(encoding="utf-8")
+    insert_cols: dict[str, list[str]] = {}
+    for m in re.finditer(
+        r"INSERT\s+INTO\s+public\.(ph_[a-z_]+)\s*\((.*?)\)\s*SELECT\b",
+        step9_sql,
+        flags=re.IGNORECASE | re.DOTALL,
+    ):
+        tname = m.group(1)
+        cols = [c.strip() for c in m.group(2).split(",") if c.strip()]
+        insert_cols[tname] = cols
+
+    assert set(insert_cols.keys()) == set(real_cols.keys())
+
+    for tname, expected_set in real_cols.items():
+        assert set(db.BACKUP_TABLE_COLUMNS[tname]) == expected_set, (
+            f"db.BACKUP_TABLE_COLUMNS[{tname}] mismatch: {set(db.BACKUP_TABLE_COLUMNS[tname]) ^ expected_set}"
+        )
+        assert set(backup_cols[tname]) == expected_set, (
+            f"backup.py _TABLE_COLUMNS[{tname}] mismatch: {set(backup_cols[tname]) ^ expected_set}"
+        )
+        assert set(insert_cols[tname]) == expected_set, (
+            f"step9.sql INSERT[{tname}] mismatch: {set(insert_cols[tname]) ^ expected_set}"
+        )
+
+    # 3. Pre-delete checks, post-insert row count verification & service_role-only grants
+    assert "DELETE FROM public.ph_categories" in step9_sql
+    del_pos = step9_sql.index("DELETE FROM public.ph_categories")
+    pre_del = step9_sql[:del_pos]
+    for prot_cat in db.PROTECTED_REPORT_CATEGORIES:
+        assert prot_cat in pre_del
+    assert "account_type' = 'Cash'" in pre_del
+    assert "ROW_COUNT" in step9_sql[del_pos:]
+    assert "jsonb_array_length(v_transactions)" in step9_sql[del_pos:]
+    assert "GRANT EXECUTE ON FUNCTION public.ph_restore_backup(jsonb, boolean) TO service_role" in step9_sql
+
+    # 4. Danger reset file lives in docs/danger/, starts with DO $$ RAISE EXCEPTION, and is never wired into app
+    danger_sql = (PROJECT_DIR / "docs/danger/reset_for_restore_test.sql").read_text(encoding="utf-8")
+    assert "DO $$" in danger_sql
+    assert "Remove this guard only if you are sure you are on TEST data" in danger_sql
+    assert danger_sql.index("RAISE EXCEPTION") < danger_sql.index("TRUNCATE TABLE")
+    for py_path in list(PROJECT_DIR.glob("*.py")) + list((PROJECT_DIR / "pages").glob("*.py")):
+        assert "reset_for_restore_test" not in py_path.read_text(encoding="utf-8")
+
+
+def test_restore_enable_toggle_and_single_password_check() -> None:
+    fake_cats = [{"id": "c1", "name": "Business / व्यापार", "direction_type": "Both", "is_active": True}]
+    fake_summary = {"total_in": Decimal("0.00"), "total_out": Decimal("0.00"), "net": Decimal("0.00")}
+
+    # 1. Disabled by default (ENABLE_RESTORE missing or false)
+    with patch("db.get_setting", side_effect=lambda k: "secret123" if k == "APP_PASSWORD" else None):
+        assert db.is_restore_enabled() is False
+        at_off = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=15)
+        at_off.session_state["auth_logged_in"] = True
+        with (
+            patch("db.fetch_today_summary", return_value=fake_summary),
+            patch("db.fetch_categories", return_value=fake_cats),
+            patch("db.fetch_people", return_value=[]),
+            patch("db.fetch_accounts", return_value=_sample_accounts()),
+            patch("db.fetch_recent_transactions", return_value=[]),
+        ):
+            at_off.run()
+            assert not at_off.exception
+
+        # Direct page load also refuses when disabled
+        at_page_off = AppTest.from_file(str(PROJECT_DIR / "pages/restore.py"), default_timeout=10)
+        at_page_off.session_state["auth_logged_in"] = True
+        at_page_off.run()
+        assert any("disabled by default" in e.value.lower() for e in at_page_off.error)
+
+        # db.restore_backup_json refuses when disabled
+        with pytest.raises(db.RestoreError, match="disabled by default"):
+            db.restore_backup_json({"tables": {t: [] for t in db.BACKUP_TABLE_ORDER}})
+
+    # 2. Enabled when ENABLE_RESTORE = "true"
+    with patch(
+        "db.get_setting",
+        side_effect=lambda k: "true" if k == "ENABLE_RESTORE" else ("secret123" if k == "APP_PASSWORD" else None),
+    ):
+        assert db.is_restore_enabled() is True
+        at_on = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=15)
+        at_on.session_state["auth_logged_in"] = True
+        with (
+            patch("db.fetch_today_summary", return_value=fake_summary),
+            patch("db.fetch_categories", return_value=fake_cats),
+            patch("db.fetch_people", return_value=[]),
+            patch("db.fetch_accounts", return_value=_sample_accounts()),
+            patch("db.fetch_recent_transactions", return_value=[]),
+        ):
+            at_on.run()
+            assert not at_on.exception
+
+    # 3. Single shared password comparison function (only ui.verify_app_password uses hmac.compare_digest)
+    restore_src = (PROJECT_DIR / "pages/restore.py").read_text(encoding="utf-8")
+    assert "hmac.compare_digest" not in restore_src
+    assert "ui.verify_app_password(" in restore_src
+
+
+def _build_rich_backup_tables() -> dict[str, list[dict]]:
+    import uuid
+
+    def u(n: int) -> str:
+        return str(uuid.UUID(int=n))
+
+    cat_names = sorted(db.SEEDED_DEFAULT_CATEGORIES, key=lambda x: x[0])
+    cats = [
+        {
+            "id": u(100 + i),
+            "name": cname,
+            "direction_type": dtype,
+            "is_active": True,
+            "created_at": "2026-12-01T00:00:00Z",
+        }
+        for i, (cname, dtype) in enumerate(cat_names, start=1)
+    ]
+    cat_id = {c["name"]: c["id"] for c in cats}
+
+    cash_id, bank_id, upi_id = u(201), u(202), u(203)
+    accounts = [
+        {
+            "id": cash_id,
+            "name": "Cash / नकद",
+            "account_type": "Cash",
+            "opening_balance": 5000.0,
+            "opening_date": "2026-12-01",
+            "is_active": True,
+            "created_at": "2026-12-01T00:00:00Z",
+        },
+        {
+            "id": bank_id,
+            "name": "Bank / बैंक",
+            "account_type": "Bank",
+            "opening_balance": 10000.0,
+            "opening_date": "2026-12-01",
+            "is_active": True,
+            "created_at": "2026-12-01T00:00:00Z",
+        },
+        {
+            "id": upi_id,
+            "name": "UPI",
+            "account_type": "UPI",
+            "opening_balance": 0.0,
+            "opening_date": None,
+            "is_active": True,
+            "created_at": "2026-12-01T00:00:00Z",
+        },
+    ]
+
+    p1, p2 = u(301), u(302)
+    people = [
+        {
+            "id": p1,
+            "name": "Ramesh Kumar",
+            "mobile": "9876543210",
+            "person_type": "Staff",
+            "is_active": True,
+            "created_at": "2026-12-01T00:00:00Z",
+        },
+        {
+            "id": p2,
+            "name": "Suresh Trader",
+            "mobile": "9123456789",
+            "person_type": "Party",
+            "is_active": True,
+            "created_at": "2026-12-01T00:00:00Z",
+        },
+    ]
+
+    batch1 = u(401)
+    batches = [
+        {
+            "id": batch1,
+            "created_at": "2026-12-10T10:00:00Z",
+            "file_name": "notebook_dec.xlsx",
+            "rows_total": 1,
+            "rows_imported": 1,
+            "rows_skipped": 0,
+            "status": "Imported",
+            "undone_at": None,
+        }
+    ]
+
+    tx_sale = u(501)
+    tx_nikasi_1 = u(502)
+    tx_nikasi_ret = u(503)
+    tx_nikasi_2 = u(504)
+    tx_udhaar = u(505)
+    transactions = [
+        {
+            "id": tx_sale,
+            "txn_date": "2026-12-10",
+            "direction": "In",
+            "amount": 3000.0,
+            "category_id": cat_id["Business / व्यापार"],
+            "person_id": None,
+            "account_id": cash_id,
+            "import_batch_id": batch1,
+            "payment_mode": "Cash",
+            "purpose": "Counter sale",
+            "remarks": None,
+            "created_at": "2026-12-10T10:05:00Z",
+            "updated_at": None,
+        },
+        {
+            "id": tx_nikasi_1,
+            "txn_date": "2026-12-10",
+            "direction": "Out",
+            "amount": 2000.0,
+            "category_id": cat_id[db.CAT_COUNTER_NIKASI],
+            "person_id": p1,
+            "account_id": cash_id,
+            "import_batch_id": None,
+            "payment_mode": "Cash",
+            "purpose": "Market purchase",
+            "remarks": None,
+            "created_at": "2026-12-10T11:00:00Z",
+            "updated_at": None,
+        },
+        {
+            "id": tx_nikasi_ret,
+            "txn_date": "2026-12-10",
+            "direction": "In",
+            "amount": 800.0,
+            "category_id": cat_id[db.CAT_NIKASI_WAPAS],
+            "person_id": p1,
+            "account_id": cash_id,
+            "import_batch_id": None,
+            "payment_mode": "Cash",
+            "purpose": "Nikasi Wapas (Market purchase)",
+            "remarks": "Cash left",
+            "created_at": "2026-12-10T15:00:00Z",
+            "updated_at": None,
+        },
+        {
+            "id": tx_nikasi_2,
+            "txn_date": "2026-12-11",
+            "direction": "Out",
+            "amount": 1000.0,
+            "category_id": cat_id[db.CAT_COUNTER_NIKASI],
+            "person_id": p1,
+            "account_id": cash_id,
+            "import_batch_id": None,
+            "payment_mode": "Cash",
+            "purpose": "Fuel",
+            "remarks": None,
+            "created_at": "2026-12-11T09:00:00Z",
+            "updated_at": None,
+        },
+        {
+            "id": tx_udhaar,
+            "txn_date": "2026-12-11",
+            "direction": "Out",
+            "amount": 1500.0,
+            "category_id": cat_id[db.CAT_UDHAAR_DIYA],
+            "person_id": p2,
+            "account_id": upi_id,
+            "import_batch_id": None,
+            "payment_mode": "UPI",
+            "purpose": "Short loan",
+            "remarks": None,
+            "created_at": "2026-12-11T12:00:00Z",
+            "updated_at": None,
+        },
+    ]
+
+    opening_balances = [
+        {
+            "id": u(601),
+            "person_id": p2,
+            "kind": "Lena",
+            "amount": 4000.0,
+            "as_of": "2026-12-01",
+            "remarks": "Old bill",
+            "created_at": "2026-12-01T00:00:00Z",
+        }
+    ]
+
+    transfers = [
+        {
+            "id": u(701),
+            "transfer_date": "2026-12-10",
+            "from_account_id": cash_id,
+            "to_account_id": bank_id,
+            "amount": 500.0,
+            "remarks": "Bank deposit",
+            "created_at": "2026-12-10T17:00:00Z",
+        }
+    ]
+
+    settlements = [
+        {
+            "id": u(801),
+            "nikasi_txn_id": tx_nikasi_1,
+            "settle_date": "2026-12-10",
+            "settle_type": "Returned",
+            "amount": 800.0,
+            "wallet_id": cash_id,
+            "return_txn_id": tx_nikasi_ret,
+            "remarks": "Cash left",
+            "created_at": "2026-12-10T15:00:00Z",
+        },
+        {
+            "id": u(802),
+            "nikasi_txn_id": tx_nikasi_1,
+            "settle_date": "2026-12-11",
+            "settle_type": "Adjusted",
+            "amount": 500.0,
+            "wallet_id": None,
+            "return_txn_id": None,
+            "remarks": "Adjusted in salary",
+            "created_at": "2026-12-11T18:00:00Z",
+        },
+    ]
+
+    # Note: 2026-12-10 was Closed, so inserting transactions/transfers BEFORE day_closes is critical!
+    day_closes = [
+        {
+            "id": u(901),
+            "close_date": "2026-12-10",
+            "wallet_id": cash_id,
+            "opening_cash": 5000.0,
+            "total_in": 3800.0,
+            "total_out": 2000.0,
+            "transfers_in": 0.0,
+            "transfers_out": 500.0,
+            "expected_cash": 6300.0,
+            "actual_cash": 6300.0,
+            "difference": 0.0,
+            "remarks": None,
+            "status": "Closed",
+            "closed_at": "2026-12-10T21:00:00Z",
+            "reopened_at": None,
+        }
+    ]
+    day_close_log = [
+        {
+            "id": u(1001),
+            "close_date": "2026-12-10",
+            "action": "Closed",
+            "reason": None,
+            "expected_cash": 6300.0,
+            "actual_cash": 6300.0,
+            "difference": 0.0,
+            "created_at": "2026-12-10T21:00:00Z",
+        }
+    ]
+    return {
+        "ph_people": people,
+        "ph_categories": cats,
+        "ph_accounts": accounts,
+        "ph_import_batches": batches,
+        "ph_transactions": transactions,
+        "ph_opening_balances": opening_balances,
+        "ph_transfers": transfers,
+        "ph_nikasi_settlements": settlements,
+        "ph_day_closes": day_closes,
+        "ph_day_close_log": day_close_log,
+    }
+
+
+def test_restore_validation_errors_and_legacy_backup() -> None:
+    rich_tables = _build_rich_backup_tables()
+    payload = db.build_json_backup_payload(rich_tables)
+
+    # 1. Corrupted JSON
+    res_bad = db.validate_backup_payload(b"{not-valid-json")
+    assert res_bad["ok"] is False
+
+    # 2. Missing column
+    bad_col_payload = json.loads(json.dumps(payload, default=str))
+    del bad_col_payload["tables"]["ph_transactions"][0]["amount"]
+    res_col = db.validate_backup_payload(json.dumps(bad_col_payload).encode("utf-8"))
+    assert res_col["ok"] is False
+    assert any("missing columns" in e.lower() for e in res_col["errors"])
+
+    # 3. Wrong foreign-key reference
+    bad_ref_payload = json.loads(json.dumps(payload, default=str))
+    bad_ref_payload["tables"]["ph_transactions"][0]["category_id"] = "00000000-0000-0000-0000-999999999999"
+    res_ref = db.validate_backup_payload(json.dumps(bad_ref_payload).encode("utf-8"))
+    assert res_ref["ok"] is False
+    assert any("category_id" in e for e in res_ref["errors"])
+
+    # 4. Missing protected category & missing Cash wallet
+    bad_cat_payload = json.loads(json.dumps(payload, default=str))
+    bad_cat_payload["tables"]["ph_categories"] = [
+        c for c in bad_cat_payload["tables"]["ph_categories"] if c["name"] != db.CAT_COUNTER_NIKASI
+    ]
+    res_cat = db.validate_backup_payload(json.dumps(bad_cat_payload).encode("utf-8"))
+    assert res_cat["ok"] is False
+
+    bad_cash_payload = json.loads(json.dumps(payload, default=str))
+    bad_cash_payload["tables"]["ph_accounts"] = [
+        a for a in bad_cash_payload["tables"]["ph_accounts"] if a["account_type"] != "Cash"
+    ]
+    res_cash = db.validate_backup_payload(json.dumps(bad_cash_payload).encode("utf-8"))
+    assert res_cash["ok"] is False
+
+    # 5. Size limit refusal
+    with patch("db.RESTORE_MAX_BYTES", 200):
+        res_big = db.validate_backup_payload(json.dumps(payload, default=str).encode("utf-8"))
+        assert res_big["ok"] is False
+        assert any("size limit" in e.lower() for e in res_big["errors"])
+
+    # 6. Older backup without manifest is accepted with a clear warning
+    legacy_payload = {"exported_at_ist_date": "2026-12-12", "tables": payload["tables"]}
+    res_legacy = db.validate_backup_payload(json.dumps(legacy_payload, default=str).encode("utf-8"))
+    assert res_legacy["ok"] is True
+    assert res_legacy["has_manifest"] is False
+    assert any("without manifest" in w.lower() for w in res_legacy["warnings"])
+
+
+def test_restore_full_roundtrip_and_guards() -> None:
+    rich_tables = _build_rich_backup_tables()
+    backup_payload = db.build_json_backup_payload(rich_tables)
+    backup_bytes = json.dumps(backup_payload, indent=2, ensure_ascii=False, default=str).encode("utf-8")
+
+    # Seeded defaults (untouched schema.sql state)
+    import uuid
+
+    seeded_cats = [
+        {"id": str(uuid.uuid4()), "name": cname, "direction_type": dtype, "is_active": True, "created_at": "2026-12-18T00:00:00Z"}
+        for cname, dtype in sorted(db.SEEDED_DEFAULT_CATEGORIES, key=lambda x: x[0])
+    ]
+    seeded_accs = [
+        {"id": str(uuid.uuid4()), "name": wname, "account_type": wtype, "opening_balance": 0.0, "opening_date": None, "is_active": True, "created_at": "2026-12-18T00:00:00Z"}
+        for wname, wtype in sorted(db.SEEDED_DEFAULT_WALLETS, key=lambda x: x[0])
+    ]
+
+    # Mocked target DB starts with untouched schema.sql defaults (all operational tables empty)
+    mock_db: dict[str, list[dict]] = {t: [] for t in db.BACKUP_TABLE_ORDER}
+    mock_db["ph_categories"] = list(seeded_cats)
+    mock_db["ph_accounts"] = list(seeded_accs)
+
+    # 1. Non-empty database refusal
+    non_empty_db = {t: list(rows) for t, rows in mock_db.items()}
+    non_empty_db["ph_transactions"] = [rich_tables["ph_transactions"][0]]
+    ok_empty, msg_empty, _ = db.check_restore_target_empty(non_empty_db)
+    assert ok_empty is False
+    assert "already contains data" in msg_empty.lower()
+
+    # 2. Fake atomic RPC simulating dependency-order inserts & Day Close trigger enforcement
+    class _FakeResp:
+        def __init__(self, data):
+            self.data = data
+
+    class _FakeRpcCall:
+        def __init__(self, fn_name: str, params: dict):
+            self.fn_name = fn_name
+            self.params = params
+
+        def execute(self):
+            assert self.fn_name == "ph_restore_backup"
+            assert self.params["p_enabled"] is True
+            ok_tgt, err_tgt, _ = db.check_restore_target_empty(mock_db)
+            if not ok_tgt:
+                raise RuntimeError(err_tgt)
+            src_tables = self.params["p_payload"]["tables"]
+            # Simulate dependency-order insertion (day_closes MUST come after transactions/transfers/settlements)
+            closed_so_far: set[str] = set()
+            mock_db["ph_categories"] = []
+            mock_db["ph_accounts"] = []
+            for tname in db.BACKUP_TABLE_ORDER:
+                rows = [dict(r) for r in src_tables[tname]]
+                if tname == "ph_transactions":
+                    assert all(r["txn_date"] not in closed_so_far for r in rows)
+                if tname == "ph_day_closes":
+                    closed_so_far.update(r["close_date"] for r in rows if r["status"] == "Closed")
+                mock_db[tname] = rows
+            return _FakeResp({t: len(mock_db[t]) for t in db.BACKUP_TABLE_ORDER})
+
+    class _FakeClient:
+        def rpc(self, fn_name: str, params: dict):
+            return _FakeRpcCall(fn_name, params)
+
+    def _get_setting(key: str):
+        if key == "ENABLE_RESTORE":
+            return "true"
+        if key == "APP_PASSWORD":
+            return "restore_test_pw_14"
+        return None
+
+    with (
+        patch("db.get_setting", side_effect=_get_setting),
+        patch("db.fetch_all_tables_for_backup", side_effect=lambda: {k: list(v) for k, v in mock_db.items()}),
+        patch("db.get_supabase", return_value=_FakeClient()),
+    ):
+        at = AppTest.from_file(str(PROJECT_DIR / "pages/restore.py"), default_timeout=15)
+        at.session_state["auth_logged_in"] = True
+        at.run()
+        assert not at.exception
+
+        # Upload backup JSON -> Step 1 Validate renders PASS
+        at.get("file_uploader")[0].upload("paisa_hisaab_backup.json", backup_bytes, "application/json").run()
+        assert not at.exception
+        assert any("Validation PASSED" in s.value for s in at.success)
+
+        # Wrong password uses shared ui.verify_app_password & updates global lockout
+        at.text_input(key="rst_confirm_word").set_value("RESTORE")
+        at.text_input(key="rst_password").set_value("wrong_pw")
+        at.button(key="rst_submit_btn").click().run()
+        assert any("4 attempt(s) left" in e.value for e in at.error)
+
+        # Correct password executes atomic Restore & Step 3 Verify
+        at.text_input(key="rst_confirm_word").set_value("RESTORE")
+        at.text_input(key="rst_password").set_value("restore_test_pw_14")
+        at.button(key="rst_submit_btn").click().run()
+        assert not at.exception
+        assert any("Verification PASSED" in s.value for s in at.success)
+
+        # Compare EVERY table, original UUID id, wallet balance, and Counter Nikasi status
+        for tname in db.BACKUP_TABLE_ORDER:
+            exp_ids = [r["id"] for r in rich_tables[tname]]
+            act_ids = [r["id"] for r in mock_db[tname]]
+            assert act_ids == exp_ids, f"ID mismatch after restore in {tname}"
+
+        exp_snap = db.compute_backup_snapshot(rich_tables)
+        act_snap = db.compute_backup_snapshot(mock_db)
+        assert act_snap == exp_snap
+
+        # Verify Cash wallet balance = 5000 + 3000 - 2000 + 800 - 1000 - 500 = 5300.00
+        cash_bal = next(w["balance"] for w in act_snap["wallet_balances"] if w["account_type"] == "Cash")
+        assert cash_bal == "5300.00"
+        # Bank = 10000 + 500 = 10500.00; UPI = -1500.00
+        bank_bal = next(w["balance"] for w in act_snap["wallet_balances"] if w["account_type"] == "Bank")
+        upi_bal = next(w["balance"] for w in act_snap["wallet_balances"] if w["account_type"] == "UPI")
+        assert bank_bal == "10500.00"
+        assert upi_bal == "-1500.00"
+
+        # Double click / second restore attempt is refused because DB is now non-empty
+        assert any("already contains data" in e.value.lower() for e in at.error)
+        with pytest.raises(db.RestoreError, match="already contains data"):
+            db.restore_backup_json(backup_payload, raw_bytes_len=len(backup_bytes))

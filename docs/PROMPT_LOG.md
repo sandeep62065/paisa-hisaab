@@ -159,3 +159,17 @@
 - **Secrets & git history check:** verify `.streamlit/secrets.toml` / `.env` / keys are excluded via `git ls-files`, and search entire git history (`git log --all`) for `sb_secret_` and `SUPABASE_SECRET_KEY=`.
 - **Dependencies & templates:** pin tested versions in `requirements.txt`, create `.streamlit/secrets.example.toml` with placeholders only, and update `README.md` with Python version note (`Python 3.12`), **Deploy** instructions (private repo, Streamlit Community Cloud, Secrets paste, first-run check), and **Security notes** (14+ char password, private repo, weekly backup, key rotation).
 - **Docs & git:** append prompt under `"Deploy prep"`, update checklists, commit `"Deploy prep and login hardening"` with tag `step8-deploy-prep` locally (do NOT push), and provide a <=20-line plain-text Verification Report.
+
+---
+
+## Step 9 Restore
+- Re-read `docs/PROMPT_LOG.md` and `docs/CHECKLIST_*.md`, re-run tests, confirm git clean, tag `before-restore`; show short plan, full SQL, and honest request-size limits before editing.
+- **JSON manifest (`db.py`, `pages/backup.py`):** add `manifest` (format version, IST creation timestamp, per-table row counts, wallet balance snapshots, total In & total Out) while keeping Excel backup and older pre-manifest JSON backups compatible (accepted with warning).
+- **Restore page (`pages/restore.py`) & atomic RPC (`step9.sql:ph_restore_backup`):**
+  - Disabled by default (`ENABLE_RESTORE = "true"` required in `st.secrets` or env; hidden from `app.py` menu and refused by `pages/restore.py`, `db.py`, and `ph_restore_backup` when disabled).
+  - Single shared password verifier (`ui.verify_app_password`) used by both Login and Restore (no duplicate comparison; never logs passwords). Lockout tuning: global escalating lock capped at 30 minutes (`5, 10, 30`), resetting failure counters after 60 minutes without a failed attempt.
+  - Step 1 Validate (read-only): file size/row limits (`2.0 MB` / `10,000` rows), JSON structure, all 10 tables & all 85 columns, manifest match, unique UUIDs, foreign-key references, DB value constraints, protected categories, and Cash wallet check.
+  - Step 2 Restore: only when target DB is empty or holds untouched `schema.sql` seeded defaults (deleted inside transaction only after pre-delete validation passes); preserves original UUIDs in dependency order (`ph_day_closes` last so Day Close triggers do not block); post-insert `ROW_COUNT` check rolls back on mismatch; requires typing `RESTORE` + re-entering `APP_PASSWORD`.
+  - Step 3 Verify: compares table counts, wallet balances, total In/Out, Counter Nikasi statuses, and closed dates against backup/manifest (`PASS`/`FAIL`).
+- **Danger test helper:** `docs/danger/reset_for_restore_test.sql` (not wired into app; starts with `DO $$ BEGIN RAISE EXCEPTION ...` guard).
+- **Tests, docs & git:** add SQL/backup/restore column-completeness test, round-trip restore test, negative validation/non-empty/double-click/legacy tests, `ENABLE_RESTORE` on/off tests, and 30-min cap + 60-min reset auth tests; update `README.md` (`Restore` section), create `docs/CHECKLIST_STEP9.md`, commit `"Step 9 restore"`, tag `step9-restore` locally (do not push).
