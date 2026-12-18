@@ -17,7 +17,7 @@
 
 ## Step 7c — Style Chooser
 - [x] **DONE** — `ui.py` defines `DEFAULT_STYLE = "Modern Cards"` and 10 complete named styles in `STYLES`: `Modern Cards`, `Bahi-Khata`, `Compact Pro`, `Soft Glass`, `Big Touch`, `Minimal Paper`, `Bold Sharp`, `Pill Rounded`, `Wide Desk`, `Newspaper Classic`.
-- [x] **DONE** — Finalized default look (`Official Navy` + `Modern Cards`) and removed `Theme` / `Style` selectors from sidebar (`app.py`) and page headers (`ui.py:render_page_header` `show_look_control=False`).
+- [x] **DONE** — Finalized default look (`Official Navy` + `Modern Cards`), removed `Theme` / `Style` selectors from UI (`app.py`, `ui.py`), and cleaned non-default themes/styles/chooser code from `ui.py`.
 - [x] **DONE** — `st.navigation(..., position="top")` active for `Big Touch` (Streamlit `1.68.0`), grouped sidebar for all other styles; `db.py` & `importer.py` untouched.
 - [x] **DONE** — Pytest tests added & passing for style keys, `DEFAULT_STYLE`, selectors, query resets, mid-session sidebar <-> `Big Touch` persistence, all 11 pages × 5 styles + 2 Dark combinations rendering, and XSS escaping under every style.
 - [x] **DONE** — Local commit `"Style chooser"` with tag `step7c-styles` (not pushed to GitHub).

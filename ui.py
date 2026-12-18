@@ -20,8 +20,7 @@ MAX_LOGIN_ATTEMPTS = 5
 LOCKOUT_SECONDS = 60
 
 # ---------------------------------------------------------------------------
-# THEMES — Change DEFAULT_THEME below to make another theme the default!
-# To remove the Theme Chooser later: delete `ui.render_theme_chooser()` in app.py.
+# THEME — Change DEFAULT_THEME / THEMES["Official Navy"] below to customize colors.
 # ---------------------------------------------------------------------------
 DEFAULT_THEME: str = "Official Navy"
 
@@ -84,513 +83,7 @@ _LIGHT_BADGES: dict[str, tuple[str, str, str]] = {
     "undone": ("#F1F5F9", "#475569", "#94A3B8"),
 }
 
-_DARK_BADGES: dict[str, tuple[str, str, str]] = {
-    "pending": ("#451A03", "#FCD34D", "#F59E0B"),
-    "partly settled": ("#422006", "#FDE047", "#EAB308"),
-    "settled": ("#042F2E", "#5EEAD4", "#2DD4BF"),
-    "closed": ("#042F2E", "#5EEAD4", "#2DD4BF"),
-    "reopened": ("#451A03", "#FCD34D", "#F59E0B"),
-    "error": ("#450A0A", "#FCA5A5", "#F87171"),
-    "possible duplicate": ("#422006", "#FDE047", "#EAB308"),
-    "ok": ("#052E16", "#86EFAC", "#4ADE80"),
-    "changed": ("#450A0A", "#FCA5A5", "#F87171"),
-    "active": ("#052E16", "#86EFAC", "#4ADE80"),
-    "inactive": ("#1E293B", "#CBD5E1", "#64748B"),
-    "imported": ("#172554", "#93C5FD", "#60A5FA"),
-    "undone": ("#1E293B", "#CBD5E1", "#64748B"),
-}
-
 THEMES: dict[str, dict[str, Any]] = {
-    "Teal Blue": {
-        "is_dark": False,
-        "bg_start": "#F0FDFA",
-        "bg_end": "#EFF6FF",
-        "panel_bg": "#FFFFFF",
-        "container_bg": "rgba(255, 255, 255, 0.94)",
-        "tint_panel": "#F8FAFC",
-        "text_dark": "#0F172A",
-        "text_muted": "#475569",
-        "border_light": "#CBD5E1",
-        "sidebar_start": "#1E3A8A",
-        "sidebar_end": "#0D9488",
-        "sidebar_text": "#FFFFFF",
-        "sidebar_section_text": "#E0F2FE",
-        "sidebar_active_border": "#FACC15",
-        "primary": "#1E3A8A",
-        "accent": "#0D9488",
-        "bright_blue": "#3B82F6",
-        "orange": "#F97316",
-        "purple": "#7C3AED",
-        "yellow": "#FACC15",
-        "in_green": "#16A34A",
-        "out_red": "#DC2626",
-        "warning": "#F97316",
-        "success": "#0D9488",
-        "table_header_bg": "#1E3A8A",
-        "table_header_text": "#FFFFFF",
-        "table_zebra": "#F8FAFC",
-        "table_hover": "#EFF6FF",
-        "table_total_bg": "#DBEAFE",
-        "table_total_text": "#1E3A8A",
-        "tab_list_bg": "#EFF6FF",
-        "tab_active_bg": "#1E3A8A",
-        "tab_active_text": "#FFFFFF",
-        "expander_header_bg": "#EFF6FF",
-        "expander_header_text": "#1E3A8A",
-        "input_bg": "#FFFFFF",
-        "input_text": "#0F172A",
-        "input_border": "#CBD5E1",
-        "header_gradients": {
-            "entry": ("#1E3A8A", "#0D9488"),
-            "khata_nikasi": ("#7C3AED", "#1E3A8A"),
-            "wallets_transfer": ("#0D9488", "#3B82F6"),
-            "day_close": ("#1E3A8A", "#7C3AED"),
-            "import_backup": ("#0D9488", "#1E3A8A"),
-            "master": ("#3B82F6", "#7C3AED"),
-        },
-        "badges": _LIGHT_BADGES,
-    },
-    "Saffron Maroon": {
-        "is_dark": False,
-        "bg_start": "#FFF7ED",
-        "bg_end": "#FEF3C7",
-        "panel_bg": "#FFFFFF",
-        "container_bg": "rgba(255, 255, 255, 0.95)",
-        "tint_panel": "#FFFBEB",
-        "text_dark": "#291408",
-        "text_muted": "#78350F",
-        "border_light": "#FCD34D",
-        "sidebar_start": "#7F1D1D",
-        "sidebar_end": "#B45309",
-        "sidebar_text": "#FFFFFF",
-        "sidebar_section_text": "#FDE68A",
-        "sidebar_active_border": "#F59E0B",
-        "primary": "#7F1D1D",
-        "accent": "#F59E0B",
-        "bright_blue": "#D97706",
-        "orange": "#EA580C",
-        "purple": "#9333EA",
-        "yellow": "#F59E0B",
-        "in_green": "#15803D",
-        "out_red": "#DC2626",
-        "warning": "#EA580C",
-        "success": "#0D9488",
-        "table_header_bg": "#7F1D1D",
-        "table_header_text": "#FFFFFF",
-        "table_zebra": "#FFFBEB",
-        "table_hover": "#FEF3C7",
-        "table_total_bg": "#FDE68A",
-        "table_total_text": "#7F1D1D",
-        "tab_list_bg": "#FEF3C7",
-        "tab_active_bg": "#7F1D1D",
-        "tab_active_text": "#FFFFFF",
-        "expander_header_bg": "#FEF3C7",
-        "expander_header_text": "#7F1D1D",
-        "input_bg": "#FFFFFF",
-        "input_text": "#291408",
-        "input_border": "#F59E0B",
-        "header_gradients": {
-            "entry": ("#7F1D1D", "#B45309"),
-            "khata_nikasi": ("#991B1B", "#D97706"),
-            "wallets_transfer": ("#B45309", "#D97706"),
-            "day_close": ("#7F1D1D", "#9333EA"),
-            "import_backup": ("#9A3412", "#7F1D1D"),
-            "master": ("#B45309", "#7F1D1D"),
-        },
-        "badges": _LIGHT_BADGES,
-    },
-    "Green Gold": {
-        "is_dark": False,
-        "bg_start": "#FEFCE8",
-        "bg_end": "#ECFDF5",
-        "panel_bg": "#FFFFFF",
-        "container_bg": "rgba(255, 255, 255, 0.95)",
-        "tint_panel": "#F7FEE7",
-        "text_dark": "#0F291A",
-        "text_muted": "#3F6212",
-        "border_light": "#BEF264",
-        "sidebar_start": "#14532D",
-        "sidebar_end": "#0D9488",
-        "sidebar_text": "#FFFFFF",
-        "sidebar_section_text": "#FEF08A",
-        "sidebar_active_border": "#FACC15",
-        "primary": "#14532D",
-        "accent": "#CA8A04",
-        "bright_blue": "#15803D",
-        "orange": "#D97706",
-        "purple": "#0D9488",
-        "yellow": "#CA8A04",
-        "in_green": "#16A34A",
-        "out_red": "#DC2626",
-        "warning": "#D97706",
-        "success": "#0D9488",
-        "table_header_bg": "#14532D",
-        "table_header_text": "#FFFFFF",
-        "table_zebra": "#F7FEE7",
-        "table_hover": "#ECFCCB",
-        "table_total_bg": "#FEF08A",
-        "table_total_text": "#14532D",
-        "tab_list_bg": "#ECFCCB",
-        "tab_active_bg": "#14532D",
-        "tab_active_text": "#FFFFFF",
-        "expander_header_bg": "#ECFCCB",
-        "expander_header_text": "#14532D",
-        "input_bg": "#FFFFFF",
-        "input_text": "#0F291A",
-        "input_border": "#84CC16",
-        "header_gradients": {
-            "entry": ("#14532D", "#15803D"),
-            "khata_nikasi": ("#14532D", "#CA8A04"),
-            "wallets_transfer": ("#0D9488", "#14532D"),
-            "day_close": ("#166534", "#0D9488"),
-            "import_backup": ("#14532D", "#A16207"),
-            "master": ("#15803D", "#0D9488"),
-        },
-        "badges": _LIGHT_BADGES,
-    },
-    "Dark": {
-        "is_dark": True,
-        "bg_start": "#0B1220",
-        "bg_end": "#0F172A",
-        "panel_bg": "#131C2E",
-        "container_bg": "rgba(19, 28, 46, 0.97)",
-        "tint_panel": "#1A2438",
-        "text_dark": "#F1F5F9",
-        "text_muted": "#CBD5E1",
-        "border_light": "#334155",
-        "sidebar_start": "#090F1C",
-        "sidebar_end": "#0F3D3E",
-        "sidebar_text": "#F8FAFC",
-        "sidebar_section_text": "#5EEAD4",
-        "sidebar_active_border": "#F59E0B",
-        "primary": "#0D9488",
-        "accent": "#F59E0B",
-        "bright_blue": "#38BDF8",
-        "orange": "#F59E0B",
-        "purple": "#A78BFA",
-        "yellow": "#FBBF24",
-        "in_green": "#4ADE80",
-        "out_red": "#F87171",
-        "warning": "#FBBF24",
-        "success": "#2DD4BF",
-        "table_header_bg": "#1E293B",
-        "table_header_text": "#F8FAFC",
-        "table_zebra": "#182235",
-        "table_hover": "#22304A",
-        "table_total_bg": "#164E63",
-        "table_total_text": "#CCFBF1",
-        "tab_list_bg": "#1E293B",
-        "tab_active_bg": "#0D9488",
-        "tab_active_text": "#FFFFFF",
-        "expander_header_bg": "#1E293B",
-        "expander_header_text": "#F8FAFC",
-        "input_bg": "#0B1220",
-        "input_text": "#F8FAFC",
-        "input_border": "#475569",
-        "header_gradients": {
-            "entry": ("#134E4A", "#1E3A8A"),
-            "khata_nikasi": ("#4C1D95", "#1E3A8A"),
-            "wallets_transfer": ("#0F766E", "#1D4ED8"),
-            "day_close": ("#1E3A8A", "#6D28D9"),
-            "import_backup": ("#115E59", "#B45309"),
-            "master": ("#1E40AF", "#0F766E"),
-        },
-        "badges": _DARK_BADGES,
-    },
-    "Clean Slate": {
-        "is_dark": False,
-        "bg_start": "#F8FAFC",
-        "bg_end": "#F1F5F9",
-        "panel_bg": "#FFFFFF",
-        "container_bg": "#FFFFFF",
-        "tint_panel": "#F8FAFC",
-        "text_dark": "#0F172A",
-        "text_muted": "#475569",
-        "border_light": "#CBD5E1",
-        "sidebar_start": "#312E81",
-        "sidebar_end": "#4338CA",
-        "sidebar_text": "#FFFFFF",
-        "sidebar_section_text": "#C7D2FE",
-        "sidebar_active_border": "#FACC15",
-        "primary": "#4338CA",
-        "accent": "#4338CA",
-        "bright_blue": "#4338CA",
-        "orange": "#EA580C",
-        "purple": "#4338CA",
-        "yellow": "#FACC15",
-        "in_green": "#16A34A",
-        "out_red": "#DC2626",
-        "warning": "#EA580C",
-        "success": "#0D9488",
-        "table_header_bg": "#334155",
-        "table_header_text": "#FFFFFF",
-        "table_zebra": "#F8FAFC",
-        "table_hover": "#EEF2FF",
-        "table_total_bg": "#E0E7FF",
-        "table_total_text": "#312E81",
-        "tab_list_bg": "#F1F5F9",
-        "tab_active_bg": "#4338CA",
-        "tab_active_text": "#FFFFFF",
-        "expander_header_bg": "#F1F5F9",
-        "expander_header_text": "#1E293B",
-        "input_bg": "#FFFFFF",
-        "input_text": "#0F172A",
-        "input_border": "#CBD5E1",
-        "header_gradients": {
-            "entry": ("#4338CA", "#3730A3"),
-            "khata_nikasi": ("#3730A3", "#4338CA"),
-            "wallets_transfer": ("#4338CA", "#4F46E5"),
-            "day_close": ("#312E81", "#4338CA"),
-            "import_backup": ("#334155", "#4338CA"),
-            "master": ("#4338CA", "#334155"),
-        },
-        "badges": _LIGHT_BADGES,
-    },
-    "Royal Purple": {
-        "is_dark": False,
-        "bg_start": "#FAF5FF",
-        "bg_end": "#FDF2F8",
-        "panel_bg": "#FFFFFF",
-        "container_bg": "rgba(255, 255, 255, 0.95)",
-        "tint_panel": "#FAF5FF",
-        "text_dark": "#1E1030",
-        "text_muted": "#6B21A8",
-        "border_light": "#E9D5FF",
-        "sidebar_start": "#4C1D95",
-        "sidebar_end": "#9D174D",
-        "sidebar_text": "#FFFFFF",
-        "sidebar_section_text": "#F5D0FE",
-        "sidebar_active_border": "#FACC15",
-        "primary": "#5B21B6",
-        "accent": "#DB2777",
-        "bright_blue": "#7C3AED",
-        "orange": "#EA580C",
-        "purple": "#7C3AED",
-        "yellow": "#FACC15",
-        "in_green": "#16A34A",
-        "out_red": "#DC2626",
-        "warning": "#EA580C",
-        "success": "#0D9488",
-        "table_header_bg": "#5B21B6",
-        "table_header_text": "#FFFFFF",
-        "table_zebra": "#FAF5FF",
-        "table_hover": "#F3E8FF",
-        "table_total_bg": "#F3E8FF",
-        "table_total_text": "#5B21B6",
-        "tab_list_bg": "#F3E8FF",
-        "tab_active_bg": "#5B21B6",
-        "tab_active_text": "#FFFFFF",
-        "expander_header_bg": "#F3E8FF",
-        "expander_header_text": "#5B21B6",
-        "input_bg": "#FFFFFF",
-        "input_text": "#1E1030",
-        "input_border": "#D8B4FE",
-        "header_gradients": {
-            "entry": ("#5B21B6", "#DB2777"),
-            "khata_nikasi": ("#4C1D95", "#7C3AED"),
-            "wallets_transfer": ("#6D28D9", "#9D174D"),
-            "day_close": ("#3B0764", "#5B21B6"),
-            "import_backup": ("#7C3AED", "#BE185D"),
-            "master": ("#9D174D", "#5B21B6"),
-        },
-        "badges": _LIGHT_BADGES,
-    },
-    "Ocean Sunset": {
-        "is_dark": False,
-        "bg_start": "#F0F9FF",
-        "bg_end": "#FFF7ED",
-        "panel_bg": "#FFFFFF",
-        "container_bg": "rgba(255, 255, 255, 0.95)",
-        "tint_panel": "#F0F9FF",
-        "text_dark": "#0C2338",
-        "text_muted": "#0369A1",
-        "border_light": "#BAE6FD",
-        "sidebar_start": "#0C4A6E",
-        "sidebar_end": "#C2410C",
-        "sidebar_text": "#FFFFFF",
-        "sidebar_section_text": "#FED7AA",
-        "sidebar_active_border": "#FACC15",
-        "primary": "#0369A1",
-        "accent": "#EA580C",
-        "bright_blue": "#0284C7",
-        "orange": "#EA580C",
-        "purple": "#7C3AED",
-        "yellow": "#FACC15",
-        "in_green": "#16A34A",
-        "out_red": "#DC2626",
-        "warning": "#EA580C",
-        "success": "#0D9488",
-        "table_header_bg": "#0369A1",
-        "table_header_text": "#FFFFFF",
-        "table_zebra": "#F0F9FF",
-        "table_hover": "#E0F2FE",
-        "table_total_bg": "#BAE6FD",
-        "table_total_text": "#0C4A6E",
-        "tab_list_bg": "#E0F2FE",
-        "tab_active_bg": "#0369A1",
-        "tab_active_text": "#FFFFFF",
-        "expander_header_bg": "#E0F2FE",
-        "expander_header_text": "#0C4A6E",
-        "input_bg": "#FFFFFF",
-        "input_text": "#0C2338",
-        "input_border": "#7DD3FC",
-        "header_gradients": {
-            "entry": ("#0369A1", "#EA580C"),
-            "khata_nikasi": ("#0C4A6E", "#0284C7"),
-            "wallets_transfer": ("#0284C7", "#D97706"),
-            "day_close": ("#0C4A6E", "#C2410C"),
-            "import_backup": ("#0369A1", "#0D9488"),
-            "master": ("#C2410C", "#0369A1"),
-        },
-        "badges": _LIGHT_BADGES,
-    },
-    "Mint Breeze": {
-        "is_dark": False,
-        "bg_start": "#ECFDF5",
-        "bg_end": "#ECFEFF",
-        "panel_bg": "#FFFFFF",
-        "container_bg": "rgba(255, 255, 255, 0.95)",
-        "tint_panel": "#F0FDF4",
-        "text_dark": "#062E24",
-        "text_muted": "#047857",
-        "border_light": "#A7F3D0",
-        "sidebar_start": "#065F46",
-        "sidebar_end": "#0E7490",
-        "sidebar_text": "#FFFFFF",
-        "sidebar_section_text": "#A7F3D0",
-        "sidebar_active_border": "#FACC15",
-        "primary": "#047857",
-        "accent": "#0891B2",
-        "bright_blue": "#06B6D4",
-        "orange": "#F97316",
-        "purple": "#7C3AED",
-        "yellow": "#FACC15",
-        "in_green": "#15803D",
-        "out_red": "#DC2626",
-        "warning": "#EA580C",
-        "success": "#0D9488",
-        "table_header_bg": "#047857",
-        "table_header_text": "#FFFFFF",
-        "table_zebra": "#F0FDF4",
-        "table_hover": "#CCFBF1",
-        "table_total_bg": "#A7F3D0",
-        "table_total_text": "#064E3B",
-        "tab_list_bg": "#D1FAE5",
-        "tab_active_bg": "#047857",
-        "tab_active_text": "#FFFFFF",
-        "expander_header_bg": "#D1FAE5",
-        "expander_header_text": "#065F46",
-        "input_bg": "#FFFFFF",
-        "input_text": "#062E24",
-        "input_border": "#6EE7B7",
-        "header_gradients": {
-            "entry": ("#047857", "#0891B2"),
-            "khata_nikasi": ("#065F46", "#0D9488"),
-            "wallets_transfer": ("#0891B2", "#059669"),
-            "day_close": ("#064E3B", "#0E7490"),
-            "import_backup": ("#0D9488", "#047857"),
-            "master": ("#0E7490", "#059669"),
-        },
-        "badges": _LIGHT_BADGES,
-    },
-    "Copper Espresso": {
-        "is_dark": False,
-        "bg_start": "#FEFCE8",
-        "bg_end": "#FFEDD5",
-        "panel_bg": "#FFFFFF",
-        "container_bg": "rgba(255, 255, 255, 0.95)",
-        "tint_panel": "#FFFBEB",
-        "text_dark": "#271408",
-        "text_muted": "#78350F",
-        "border_light": "#FED7AA",
-        "sidebar_start": "#451A03",
-        "sidebar_end": "#9A3412",
-        "sidebar_text": "#FFFFFF",
-        "sidebar_section_text": "#FDE68A",
-        "sidebar_active_border": "#F59E0B",
-        "primary": "#78350F",
-        "accent": "#B45309",
-        "bright_blue": "#D97706",
-        "orange": "#EA580C",
-        "purple": "#7C3AED",
-        "yellow": "#F59E0B",
-        "in_green": "#15803D",
-        "out_red": "#DC2626",
-        "warning": "#EA580C",
-        "success": "#0D9488",
-        "table_header_bg": "#78350F",
-        "table_header_text": "#FFFFFF",
-        "table_zebra": "#FFFBEB",
-        "table_hover": "#FFEDD5",
-        "table_total_bg": "#FED7AA",
-        "table_total_text": "#451A03",
-        "tab_list_bg": "#FEF3C7",
-        "tab_active_bg": "#78350F",
-        "tab_active_text": "#FFFFFF",
-        "expander_header_bg": "#FEF3C7",
-        "expander_header_text": "#451A03",
-        "input_bg": "#FFFFFF",
-        "input_text": "#271408",
-        "input_border": "#FDBA74",
-        "header_gradients": {
-            "entry": ("#78350F", "#B45309"),
-            "khata_nikasi": ("#451A03", "#9A3412"),
-            "wallets_transfer": ("#9A3412", "#D97706"),
-            "day_close": ("#451A03", "#78350F"),
-            "import_backup": ("#B45309", "#78350F"),
-            "master": ("#78350F", "#C2410C"),
-        },
-        "badges": _LIGHT_BADGES,
-    },
-    "Midnight Neon": {
-        "is_dark": True,
-        "bg_start": "#090B1A",
-        "bg_end": "#111827",
-        "panel_bg": "#161B33",
-        "container_bg": "rgba(22, 27, 51, 0.97)",
-        "tint_panel": "#1D2442",
-        "text_dark": "#F8FAFC",
-        "text_muted": "#CBD5E1",
-        "border_light": "#3730A3",
-        "sidebar_start": "#1E1B4B",
-        "sidebar_end": "#0E7490",
-        "sidebar_text": "#F8FAFC",
-        "sidebar_section_text": "#67E8F9",
-        "sidebar_active_border": "#FACC15",
-        "primary": "#06B6D4",
-        "accent": "#FACC15",
-        "bright_blue": "#38BDF8",
-        "orange": "#F59E0B",
-        "purple": "#C084FC",
-        "yellow": "#FACC15",
-        "in_green": "#4ADE80",
-        "out_red": "#FB7185",
-        "warning": "#FBBF24",
-        "success": "#2DD4BF",
-        "table_header_bg": "#1E1B4B",
-        "table_header_text": "#F8FAFC",
-        "table_zebra": "#1A203D",
-        "table_hover": "#252D54",
-        "table_total_bg": "#155E75",
-        "table_total_text": "#CFFAFE",
-        "tab_list_bg": "#1E1B4B",
-        "tab_active_bg": "#06B6D4",
-        "tab_active_text": "#082F49",
-        "expander_header_bg": "#1E1B4B",
-        "expander_header_text": "#F8FAFC",
-        "input_bg": "#090B1A",
-        "input_text": "#F8FAFC",
-        "input_border": "#4F46E5",
-        "header_gradients": {
-            "entry": ("#1E1B4B", "#0E7490"),
-            "khata_nikasi": ("#4C1D95", "#0E7490"),
-            "wallets_transfer": ("#0E7490", "#4338CA"),
-            "day_close": ("#312E81", "#7C3AED"),
-            "import_backup": ("#155E75", "#B45309"),
-            "master": ("#4338CA", "#0891B2"),
-        },
-        "badges": _DARK_BADGES,
-    },
     "Official Navy": {
         "is_dark": False,
         "bg_start": "#F8FAFC",
@@ -640,159 +133,10 @@ THEMES: dict[str, dict[str, Any]] = {
         },
         "badges": _LIGHT_BADGES,
     },
-    "Corporate Charcoal": {
-        "is_dark": False,
-        "bg_start": "#F9FAFB",
-        "bg_end": "#F3F4F6",
-        "panel_bg": "#FFFFFF",
-        "container_bg": "#FFFFFF",
-        "tint_panel": "#F9FAFB",
-        "text_dark": "#111827",
-        "text_muted": "#4B5563",
-        "border_light": "#D1D5DB",
-        "sidebar_start": "#1F2937",
-        "sidebar_end": "#374151",
-        "sidebar_text": "#FFFFFF",
-        "sidebar_section_text": "#9CA3AF",
-        "sidebar_active_border": "#10B981",
-        "primary": "#1F2937",
-        "accent": "#0F766E",
-        "bright_blue": "#374151",
-        "orange": "#D97706",
-        "purple": "#4B5563",
-        "yellow": "#F59E0B",
-        "in_green": "#15803D",
-        "out_red": "#B91C1C",
-        "warning": "#D97706",
-        "success": "#0F766E",
-        "table_header_bg": "#1F2937",
-        "table_header_text": "#FFFFFF",
-        "table_zebra": "#F9FAFB",
-        "table_hover": "#F3F4F6",
-        "table_total_bg": "#E5E7EB",
-        "table_total_text": "#111827",
-        "tab_list_bg": "#F3F4F6",
-        "tab_active_bg": "#1F2937",
-        "tab_active_text": "#FFFFFF",
-        "expander_header_bg": "#F3F4F6",
-        "expander_header_text": "#1F2937",
-        "input_bg": "#FFFFFF",
-        "input_text": "#111827",
-        "input_border": "#9CA3AF",
-        "header_gradients": {
-            "entry": ("#1F2937", "#374151"),
-            "khata_nikasi": ("#374151", "#0F766E"),
-            "wallets_transfer": ("#1F2937", "#0F766E"),
-            "day_close": ("#111827", "#374151"),
-            "import_backup": ("#374151", "#1F2937"),
-            "master": ("#0F766E", "#1F2937"),
-        },
-        "badges": _LIGHT_BADGES,
-    },
-    "Audit Graphite": {
-        "is_dark": False,
-        "bg_start": "#FFFFFF",
-        "bg_end": "#F4F4F5",
-        "panel_bg": "#FFFFFF",
-        "container_bg": "#FFFFFF",
-        "tint_panel": "#FAFAFA",
-        "text_dark": "#18181B",
-        "text_muted": "#52525B",
-        "border_light": "#D4D4D8",
-        "sidebar_start": "#27272A",
-        "sidebar_end": "#3F3F46",
-        "sidebar_text": "#FFFFFF",
-        "sidebar_section_text": "#D4D4D8",
-        "sidebar_active_border": "#FACC15",
-        "primary": "#27272A",
-        "accent": "#52525B",
-        "bright_blue": "#3F3F46",
-        "orange": "#C2410C",
-        "purple": "#52525B",
-        "yellow": "#EAB308",
-        "in_green": "#15803D",
-        "out_red": "#B91C1C",
-        "warning": "#C2410C",
-        "success": "#0F766E",
-        "table_header_bg": "#27272A",
-        "table_header_text": "#FFFFFF",
-        "table_zebra": "#FAFAFA",
-        "table_hover": "#F4F4F5",
-        "table_total_bg": "#E4E4E7",
-        "table_total_text": "#18181B",
-        "tab_list_bg": "#F4F4F5",
-        "tab_active_bg": "#27272A",
-        "tab_active_text": "#FFFFFF",
-        "expander_header_bg": "#F4F4F5",
-        "expander_header_text": "#18181B",
-        "input_bg": "#FFFFFF",
-        "input_text": "#18181B",
-        "input_border": "#A1A1AA",
-        "header_gradients": {
-            "entry": ("#27272A", "#3F3F46"),
-            "khata_nikasi": ("#3F3F46", "#52525B"),
-            "wallets_transfer": ("#27272A", "#52525B"),
-            "day_close": ("#18181B", "#3F3F46"),
-            "import_backup": ("#3F3F46", "#27272A"),
-            "master": ("#52525B", "#27272A"),
-        },
-        "badges": _LIGHT_BADGES,
-    },
-    "Banking Sapphire": {
-        "is_dark": False,
-        "bg_start": "#F8FAFC",
-        "bg_end": "#EFF6FF",
-        "panel_bg": "#FFFFFF",
-        "container_bg": "#FFFFFF",
-        "tint_panel": "#F8FAFC",
-        "text_dark": "#0F172A",
-        "text_muted": "#334155",
-        "border_light": "#CBD5E1",
-        "sidebar_start": "#1E3A8A",
-        "sidebar_end": "#1D4ED8",
-        "sidebar_text": "#FFFFFF",
-        "sidebar_section_text": "#DBEAFE",
-        "sidebar_active_border": "#F59E0B",
-        "primary": "#1D4ED8",
-        "accent": "#B45309",
-        "bright_blue": "#1E40AF",
-        "orange": "#B45309",
-        "purple": "#1E3A8A",
-        "yellow": "#F59E0B",
-        "in_green": "#15803D",
-        "out_red": "#B91C1C",
-        "warning": "#B45309",
-        "success": "#0F766E",
-        "table_header_bg": "#1E3A8A",
-        "table_header_text": "#FFFFFF",
-        "table_zebra": "#F8FAFC",
-        "table_hover": "#EFF6FF",
-        "table_total_bg": "#DBEAFE",
-        "table_total_text": "#1E3A8A",
-        "tab_list_bg": "#EFF6FF",
-        "tab_active_bg": "#1D4ED8",
-        "tab_active_text": "#FFFFFF",
-        "expander_header_bg": "#EFF6FF",
-        "expander_header_text": "#1E3A8A",
-        "input_bg": "#FFFFFF",
-        "input_text": "#0F172A",
-        "input_border": "#94A3B8",
-        "header_gradients": {
-            "entry": ("#1E3A8A", "#1D4ED8"),
-            "khata_nikasi": ("#1E3A8A", "#B45309"),
-            "wallets_transfer": ("#1D4ED8", "#0F294A"),
-            "day_close": ("#172554", "#1D4ED8"),
-            "import_backup": ("#1E40AF", "#B45309"),
-            "master": ("#0F294A", "#1D4ED8"),
-        },
-        "badges": _LIGHT_BADGES,
-    },
 }
 
 # ---------------------------------------------------------------------------
-# STYLES — Change DEFAULT_STYLE below to make another style the default!
-# To remove BOTH Theme & Style choosers later: remove `ui.render_look_choosers()`
-# from app.py and set `show_look_control=False` in `render_page_header` in ui.py.
+# STYLE — Change DEFAULT_STYLE / STYLES["Modern Cards"] below to customize layout.
 # ---------------------------------------------------------------------------
 DEFAULT_STYLE: str = "Modern Cards"
 
@@ -844,213 +188,6 @@ STYLES: dict[str, dict[str, Any]] = {
         "toggle_height": "56px",
         "nav_position": "sidebar",
     },
-    "Bahi-Khata": {
-        "font_family": 'Georgia, Cambria, "Times New Roman", serif',
-        "heading_font_family": 'Georgia, Cambria, "Times New Roman", serif',
-        "number_font_family": 'Georgia, Cambria, "Times New Roman", serif',
-        "base_font_size": "15.5px",
-        "heading_scale": "1.42rem",
-        "heading_style": "serif-ledger",
-        "radius_panel": "3px",
-        "radius_card": "2px",
-        "radius_button": "3px",
-        "radius_input": "2px",
-        "card_mode": "double-border",
-        "header_mode": "title-strip",
-        "container_padding": "1.25rem 1.5rem 2.2rem",
-        "block_gap": "0.85rem",
-        "table_mode": "ruled",
-        "table_cell_pad": "8px 10px",
-        "table_font_size": "0.94rem",
-        "button_height": "44px",
-        "button_font_size": "0.96rem",
-        "toggle_height": "52px",
-        "nav_position": "sidebar",
-    },
-    "Compact Pro": {
-        "font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        "heading_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        "number_font_family": 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-        "base_font_size": "13.5px",
-        "heading_scale": "1.18rem",
-        "heading_style": "compact",
-        "radius_panel": "6px",
-        "radius_card": "5px",
-        "radius_button": "5px",
-        "radius_input": "4px",
-        "card_mode": "flat-border",
-        "header_mode": "thin-bar",
-        "container_padding": "0.85rem 1.1rem 1.5rem",
-        "block_gap": "0.45rem",
-        "table_mode": "compact",
-        "table_cell_pad": "5px 8px",
-        "table_font_size": "0.83rem",
-        "button_height": "38px",
-        "button_font_size": "0.88rem",
-        "toggle_height": "44px",
-        "nav_position": "sidebar",
-    },
-    "Soft Glass": {
-        "font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        "heading_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        "number_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        "base_font_size": "15px",
-        "heading_scale": "1.45rem",
-        "heading_style": "glass",
-        "radius_panel": "24px",
-        "radius_card": "20px",
-        "radius_button": "16px",
-        "radius_input": "12px",
-        "card_mode": "glass",
-        "header_mode": "glass-banner",
-        "container_padding": "1.5rem 1.85rem 2.5rem",
-        "block_gap": "1.0rem",
-        "table_mode": "glass",
-        "table_cell_pad": "10px 12px",
-        "table_font_size": "0.92rem",
-        "button_height": "48px",
-        "button_font_size": "0.98rem",
-        "toggle_height": "58px",
-        "nav_position": "sidebar",
-    },
-    "Big Touch": {
-        "font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        "heading_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        "number_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        "base_font_size": "17.5px",
-        "heading_scale": "1.6rem",
-        "heading_style": "big-touch",
-        "radius_panel": "18px",
-        "radius_card": "16px",
-        "radius_button": "14px",
-        "radius_input": "12px",
-        "card_mode": "bold-touch",
-        "header_mode": "big-banner",
-        "container_padding": "1.5rem 1.6rem 2.8rem",
-        "block_gap": "1.2rem",
-        "table_mode": "spacious",
-        "table_cell_pad": "12px 14px",
-        "table_font_size": "1.02rem",
-        "button_height": "58px",
-        "button_font_size": "1.12rem",
-        "toggle_height": "68px",
-        "nav_position": "top",
-    },
-    "Minimal Paper": {
-        "font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        "heading_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        "number_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        "base_font_size": "15px",
-        "heading_scale": "1.38rem",
-        "heading_style": "minimal",
-        "radius_panel": "8px",
-        "radius_card": "4px",
-        "radius_button": "6px",
-        "radius_input": "6px",
-        "card_mode": "minimal-line",
-        "header_mode": "title-strip",
-        "container_padding": "1.5rem 1.8rem 2.5rem",
-        "block_gap": "1.05rem",
-        "table_mode": "ruled",
-        "table_cell_pad": "9px 12px",
-        "table_font_size": "0.91rem",
-        "button_height": "44px",
-        "button_font_size": "0.95rem",
-        "toggle_height": "52px",
-        "nav_position": "sidebar",
-    },
-    "Bold Sharp": {
-        "font_family": '"Segoe UI", Arial, Helvetica, sans-serif',
-        "heading_font_family": '"Arial Black", "Segoe UI", Arial, sans-serif',
-        "number_font_family": 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-        "base_font_size": "15px",
-        "heading_scale": "1.45rem",
-        "heading_style": "bold-sharp",
-        "radius_panel": "0px",
-        "radius_card": "0px",
-        "radius_button": "0px",
-        "radius_input": "0px",
-        "card_mode": "bold-sharp",
-        "header_mode": "gradient-banner",
-        "container_padding": "1.35rem 1.65rem 2.3rem",
-        "block_gap": "0.9rem",
-        "table_mode": "zebra",
-        "table_cell_pad": "9px 12px",
-        "table_font_size": "0.92rem",
-        "button_height": "46px",
-        "button_font_size": "0.98rem",
-        "toggle_height": "56px",
-        "nav_position": "sidebar",
-    },
-    "Pill Rounded": {
-        "font_family": '"Trebuchet MS", "Segoe UI", Roboto, sans-serif',
-        "heading_font_family": '"Trebuchet MS", "Segoe UI", Roboto, sans-serif',
-        "number_font_family": '"Trebuchet MS", "Segoe UI", Roboto, sans-serif',
-        "base_font_size": "15.5px",
-        "heading_scale": "1.45rem",
-        "heading_style": "pill-soft",
-        "radius_panel": "26px",
-        "radius_card": "20px",
-        "radius_button": "999px",
-        "radius_input": "16px",
-        "card_mode": "pill-soft",
-        "header_mode": "gradient-banner",
-        "container_padding": "1.45rem 1.8rem 2.5rem",
-        "block_gap": "0.95rem",
-        "table_mode": "zebra",
-        "table_cell_pad": "10px 13px",
-        "table_font_size": "0.93rem",
-        "button_height": "48px",
-        "button_font_size": "0.98rem",
-        "toggle_height": "56px",
-        "nav_position": "sidebar",
-    },
-    "Wide Desk": {
-        "font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        "heading_font_family": '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        "number_font_family": 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-        "base_font_size": "14.5px",
-        "heading_scale": "1.28rem",
-        "heading_style": "wide-desk",
-        "radius_panel": "10px",
-        "radius_card": "8px",
-        "radius_button": "7px",
-        "radius_input": "6px",
-        "card_mode": "wide-desk",
-        "header_mode": "thin-bar",
-        "container_padding": "1.05rem 1.4rem 1.8rem",
-        "block_gap": "0.65rem",
-        "table_mode": "compact",
-        "table_cell_pad": "6px 10px",
-        "table_font_size": "0.87rem",
-        "button_height": "42px",
-        "button_font_size": "0.92rem",
-        "toggle_height": "48px",
-        "nav_position": "sidebar",
-    },
-    "Newspaper Classic": {
-        "font_family": 'Georgia, Cambria, "Times New Roman", serif',
-        "heading_font_family": 'Georgia, "Times New Roman", serif',
-        "number_font_family": 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-        "base_font_size": "15.5px",
-        "heading_scale": "1.48rem",
-        "heading_style": "classic-statement",
-        "radius_panel": "2px",
-        "radius_card": "0px",
-        "radius_button": "2px",
-        "radius_input": "2px",
-        "card_mode": "classic-statement",
-        "header_mode": "title-strip",
-        "container_padding": "1.35rem 1.65rem 2.2rem",
-        "block_gap": "0.85rem",
-        "table_mode": "ruled",
-        "table_cell_pad": "8px 10px",
-        "table_font_size": "0.91rem",
-        "button_height": "44px",
-        "button_font_size": "0.94rem",
-        "toggle_height": "52px",
-        "nav_position": "sidebar",
-    },
 }
 
 # Backward-compatible reference to the default palette
@@ -1082,86 +219,23 @@ STYLED_TABLE_ROW_LIMIT = 200
 
 
 def get_active_theme_name() -> str:
-    """Return currently chosen session theme name, falling back to DEFAULT_THEME."""
-    chosen = st.session_state.get("ui_theme", DEFAULT_THEME)
-    return chosen if chosen in THEMES else DEFAULT_THEME
+    """Return the active default theme name."""
+    return DEFAULT_THEME
 
 
 def get_active_theme() -> dict[str, Any]:
-    """Return the active theme dictionary for the current session."""
-    return THEMES[get_active_theme_name()]
+    """Return the active theme dictionary."""
+    return THEMES[DEFAULT_THEME]
 
 
 def get_active_style_name() -> str:
-    """Return currently chosen session style name, falling back to DEFAULT_STYLE."""
-    chosen = st.session_state.get("ui_style", DEFAULT_STYLE)
-    return chosen if chosen in STYLES else DEFAULT_STYLE
+    """Return the active default style name."""
+    return DEFAULT_STYLE
 
 
 def get_active_style() -> dict[str, Any]:
-    """Return the active style dictionary for the current session."""
-    return STYLES[get_active_style_name()]
-
-
-def apply_query_param_resets() -> None:
-    """Support ?theme=default and ?style=default safe resets before widgets instantiate."""
-    qp = st.query_params
-    if str(qp.get("theme", "")).strip().lower() == "default":
-        st.session_state["ui_theme"] = DEFAULT_THEME
-        try:
-            del qp["theme"]
-        except Exception:
-            pass
-    if str(qp.get("style", "")).strip().lower() == "default":
-        st.session_state["ui_style"] = DEFAULT_STYLE
-        try:
-            del qp["style"]
-        except Exception:
-            pass
-
-
-def _sync_theme_from_page() -> None:
-    chosen = st.session_state.get("_page_look_theme")
-    if chosen in THEMES:
-        st.session_state["ui_theme"] = chosen
-
-
-def _sync_style_from_page() -> None:
-    chosen = st.session_state.get("_page_look_style")
-    if chosen in STYLES:
-        st.session_state["ui_style"] = chosen
-
-
-def _reset_look_defaults() -> None:
-    st.session_state["ui_theme"] = DEFAULT_THEME
-    st.session_state["ui_style"] = DEFAULT_STYLE
-
-
-def render_look_choosers() -> tuple[str, str]:
-    """Render collapsed Theme / थीम & Style / रूप selectors in sidebar (session-only)."""
-    if st.session_state.get("ui_theme") not in THEMES:
-        st.session_state["ui_theme"] = DEFAULT_THEME
-    if st.session_state.get("ui_style") not in STYLES:
-        st.session_state["ui_style"] = DEFAULT_STYLE
-    with st.expander("Theme / थीम & Style / रूप", expanded=False):
-        chosen_theme = st.selectbox(
-            "Theme / थीम",
-            options=list(THEMES.keys()),
-            key="ui_theme",
-        )
-        chosen_style = st.selectbox(
-            "Style / रूप",
-            options=list(STYLES.keys()),
-            key="ui_style",
-        )
-        st.caption("Session preview only. Reset anytime with ?style=default&theme=default")
-    return chosen_theme, chosen_style
-
-
-def render_theme_chooser() -> str:
-    """Backward-compatible helper returning chosen theme."""
-    chosen_theme, _ = render_look_choosers()
-    return chosen_theme
+    """Return the active style dictionary."""
+    return STYLES[DEFAULT_STYLE]
 
 
 def format_inr(amount: Any) -> str:
@@ -1215,269 +289,9 @@ def esc(value: Any) -> str:
 
 
 def apply_base_styles() -> None:
-    """Apply combined Theme (colors) + Style (shape, density, layout) CSS."""
+    """Apply Official Navy + Modern Cards CSS styling across the application."""
     t = get_active_theme()
     s = get_active_style()
-    style_name = get_active_style_name()
-    is_dark = bool(t["is_dark"])
-    save_btn_text = "#052E16" if is_dark else "#FFFFFF"
-    in_idle_bg = "#052E16" if is_dark else "#ECFDF5"
-    in_idle_text = "#86EFAC" if is_dark else "#15803D"
-    out_idle_bg = "#450A0A" if is_dark else "#FEF2F2"
-    out_idle_text = "#FCA5A5" if is_dark else "#B91C1C"
-    clear_bg = "#1E293B" if is_dark else "#FFFFFF"
-    clear_text = "#F8FAFC" if is_dark else "#334155"
-    clear_border = "#64748B" if is_dark else "#94A3B8"
-
-    # Style-specific surface & card variations (always respecting active Theme contrast)
-    container_bg = t["container_bg"]
-    container_backdrop = ""
-    card_extra_css = "box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);"
-    table_extra_css = ""
-    bahi_paper_css = ""
-    big_touch_css = ""
-    glass_header_css = ""
-
-    container_max_width = "1320px" if s["card_mode"] == "wide-desk" else "1020px"
-    extra_style_css = ""
-
-    if s["card_mode"] == "double-border":  # Bahi-Khata
-        if not is_dark:
-            container_bg = "#FFFDF7"
-            bahi_paper_css = """
-            .stApp {
-                background: linear-gradient(135deg, #FEF9EC 0%, #FDF4DC 100%) !important;
-            }
-            """
-        card_extra_css = (
-            f"border: 3px double {t['border_light']}; "
-            f"border-left: 5px solid {t['primary']}; "
-            "box-shadow: none;"
-        )
-    elif s["card_mode"] == "flat-border":  # Compact Pro
-        card_extra_css = "box-shadow: none;"
-    elif s["card_mode"] == "minimal-line":  # Minimal Paper
-        card_extra_css = (
-            f"border: none; border-top: 2px solid {t['primary']}; "
-            f"border-bottom: 1px solid {t['border_light']}; box-shadow: none;"
-        )
-    elif s["card_mode"] == "bold-sharp":  # Bold Sharp
-        card_extra_css = (
-            f"border: 2px solid {t['primary']}; "
-            f"box-shadow: 4px 4px 0px {t['primary']};"
-        )
-        extra_style_css = f"""
-        .block-container h1, .block-container h2, .block-container h3 {{
-            text-transform: uppercase;
-            letter-spacing: 0.03em;
-        }}
-        div.stButton > button, div.stDownloadButton > button {{
-            box-shadow: 3px 3px 0px {t['text_dark']} !important;
-        }}
-        """
-    elif s["card_mode"] == "pill-soft":  # Pill Rounded
-        card_extra_css = "box-shadow: 0 6px 20px rgba(15, 23, 42, 0.07);"
-    elif s["card_mode"] == "wide-desk":  # Wide Desk
-        card_extra_css = "box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);"
-    elif s["card_mode"] == "classic-statement":  # Newspaper Classic
-        card_extra_css = (
-            f"border: 1px solid {t['border_light']}; "
-            f"border-top: 3px solid {t['primary']}; "
-            f"border-bottom: 2px solid {t['primary']}; box-shadow: none;"
-        )
-    elif s["card_mode"] == "glass":  # Soft Glass
-        container_bg = "rgba(19, 28, 46, 0.78)" if is_dark else "rgba(255, 255, 255, 0.72)"
-        container_backdrop = (
-            "backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);"
-        )
-        card_extra_css = (
-            "backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); "
-            "box-shadow: 0 8px 24px rgba(15, 23, 42, 0.09);"
-        )
-        glass_header_css = (
-            "backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);"
-        )
-    elif s["card_mode"] == "bold-touch":  # Big Touch
-        card_extra_css = "box-shadow: 0 4px 16px rgba(15, 23, 42, 0.1); border-width: 2px;"
-        big_touch_css = f"""
-        .stApp input, .stApp textarea {{
-            font-size: 1.08rem !important;
-        }}
-        div[data-baseweb="input"] > div,
-        div[data-baseweb="select"] > div {{
-            min-height: 50px !important;
-        }}
-        @media (max-width: 820px) {{
-            div[data-testid="stHorizontalBlock"] {{
-                flex-direction: column !important;
-                gap: 0.75rem !important;
-            }}
-            div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
-                width: 100% !important;
-                flex: 1 1 100% !important;
-            }}
-        }}
-        """
-
-    if s["table_mode"] == "ruled":  # Bahi-Khata ruled ledger lines
-        table_header_bg = t["tint_panel"] if not is_dark else t["table_header_bg"]
-        table_header_fg = t["primary"] if not is_dark else t["table_header_text"]
-        table_extra_css = f"""
-        table.ph-table thead th {{
-            background: {table_header_bg} !important;
-            color: {table_header_fg} !important;
-            border-bottom: 2px solid {t['primary']} !important;
-        }}
-        table.ph-table tbody tr:nth-child(even) {{
-            background: transparent !important;
-        }}
-        table.ph-table td {{
-            border-top: 1px solid {t['border_light']} !important;
-            font-family: {s['number_font_family']} !important;
-            font-variant-numeric: tabular-nums;
-        }}
-        """
-    elif s["table_mode"] == "compact":
-        table_extra_css = """
-        table.ph-table thead th {
-            padding: 6px 8px !important;
-            font-size: 0.8rem !important;
-        }
-        """
-
-    kpi_card_bg = (
-        ("rgba(19, 28, 46, 0.72)" if is_dark else "rgba(255, 255, 255, 0.72)")
-        if s["card_mode"] == "glass"
-        else t["panel_bg"]
-    )
-    kpi_grid_min = "230px" if style_name == "Big Touch" else ("145px" if style_name == "Compact Pro" else "175px")
-
-    dark_widget_css = ""
-    if is_dark:
-        dark_widget_css = f"""
-        /* Dark theme readability overrides for native Streamlit widgets */
-        .block-container h1,
-        .block-container h2,
-        .block-container h3,
-        .block-container h4,
-        .block-container p,
-        .block-container label,
-        .block-container [data-testid="stCaptionContainer"],
-        .block-container [data-testid="stMarkdownContainer"] {{
-            color: {t['text_dark']} !important;
-        }}
-        .ph-page-header,
-        .ph-page-header * {{
-            color: #FFFFFF !important;
-        }}
-        div[data-testid="stMetricLabel"],
-        div[data-testid="stMetricLabel"] * {{
-            color: {t['text_muted']} !important;
-        }}
-        div[data-testid="stMetricValue"],
-        div[data-testid="stMetricValue"] * {{
-            color: {t['text_dark']} !important;
-        }}
-        /* Inputs, Date Input, Selectbox & Multiselect */
-        div[data-baseweb="input"] > div,
-        div[data-baseweb="base-input"] > div,
-        div[data-baseweb="select"] > div {{
-            background-color: {t['input_bg']} !important;
-            color: {t['input_text']} !important;
-            border-color: {t['input_border']} !important;
-        }}
-        div[data-baseweb="input"] input,
-        div[data-baseweb="base-input"] input,
-        div[data-baseweb="select"] input,
-        div[data-baseweb="select"] span,
-        textarea {{
-            color: {t['input_text']} !important;
-            -webkit-text-fill-color: {t['input_text']} !important;
-        }}
-        div[data-baseweb="input"] svg,
-        div[data-baseweb="select"] svg {{
-            fill: {t['text_muted']} !important;
-        }}
-        div[data-testid="stNumberInput"] button {{
-            background-color: #1E293B !important;
-            color: #F8FAFC !important;
-            border-color: #475569 !important;
-        }}
-        /* BaseWeb Popover / Selectbox Dropdown / Calendar Popup */
-        div[data-baseweb="popover"],
-        div[data-baseweb="popover"] > div,
-        div[data-baseweb="menu"],
-        ul[role="listbox"],
-        div[data-baseweb="calendar"] {{
-            background-color: #1E293B !important;
-            color: #F8FAFC !important;
-            border: 1px solid #475569 !important;
-        }}
-        ul[role="listbox"] li,
-        li[role="option"],
-        div[data-baseweb="calendar"] * {{
-            color: #F8FAFC !important;
-        }}
-        li[role="option"]:hover,
-        li[aria-selected="true"] {{
-            background-color: #0F766E !important;
-            color: #FFFFFF !important;
-        }}
-        /* Checkboxes, Radios, Expander Body, File Uploader */
-        div[data-testid="stCheckbox"] label span,
-        div[data-testid="stRadio"] label span {{
-            color: {t['text_dark']} !important;
-        }}
-        details[data-testid="stExpander"] {{
-            background-color: {t['panel_bg']} !important;
-            border-color: {t['border_light']} !important;
-        }}
-        section[data-testid="stFileUploadDropzone"] {{
-            background-color: {t['input_bg']} !important;
-            border: 1px dashed {t['input_border']} !important;
-            color: {t['text_dark']} !important;
-        }}
-        section[data-testid="stFileUploadDropzone"] * {{
-            color: {t['text_dark']} !important;
-        }}
-        section[data-testid="stFileUploadDropzone"] button {{
-            background-color: #1E293B !important;
-            color: #F8FAFC !important;
-            border: 1px solid #64748B !important;
-        }}
-        /* Alerts & Toasts */
-        div[data-testid="stAlert"] {{
-            background-color: #1E293B !important;
-            color: #F8FAFC !important;
-            border: 1px solid #475569 !important;
-        }}
-        div[data-testid="stAlert"] * {{
-            color: #F8FAFC !important;
-        }}
-        div[data-testid="stToast"] {{
-            background-color: #1E293B !important;
-            color: #F8FAFC !important;
-            border: 1px solid #475569 !important;
-        }}
-        div[data-testid="stToast"] * {{
-            color: #F8FAFC !important;
-        }}
-        /* Secondary / default buttons in main container */
-        .block-container div.stButton > button[kind="secondary"] {{
-            background-color: #1E293B !important;
-            color: #F8FAFC !important;
-            border: 1px solid #475569 !important;
-        }}
-        /* Sidebar expander for Theme Chooser inside Dark sidebar */
-        section[data-testid="stSidebar"] details[data-testid="stExpander"] {{
-            background-color: rgba(15, 23, 42, 0.75) !important;
-            border-color: rgba(255, 255, 255, 0.25) !important;
-        }}
-        section[data-testid="stSidebar"] details[data-testid="stExpander"] > summary {{
-            background-color: rgba(255, 255, 255, 0.1) !important;
-            color: #FFFFFF !important;
-        }}
-        """
 
     css = f"""
         <style>
@@ -1506,18 +320,8 @@ def apply_base_styles() -> None:
             to {{ opacity: 1; transform: translateY(0); }}
         }}
 
-        /* Top Navigation bar support (Big Touch) */
         header[data-testid="stHeader"] {{
             background: transparent !important;
-        }}
-        [data-testid="stTopNav"] {{
-            background: linear-gradient(90deg, {t['sidebar_start']} 0%, {t['sidebar_end']} 100%) !important;
-            border-radius: 0 0 {s['radius_panel']} {s['radius_panel']};
-            padding: 4px 10px;
-        }}
-        [data-testid="stTopNav"] * {{
-            color: {t['sidebar_text']} !important;
-            font-size: {'1.02rem' if style_name == 'Big Touch' else '0.92rem'} !important;
         }}
 
         .stApp {{
@@ -1529,21 +333,18 @@ def apply_base_styles() -> None:
         .stApp h1, .stApp h2, .stApp h3, .stApp h4 {{
             font-family: {s['heading_font_family']};
         }}
-        {bahi_paper_css}
 
         .block-container {{
-            background: {container_bg};
-            {container_backdrop}
+            background: {t['container_bg']};
             border-radius: {s['radius_panel']};
             padding: {s['container_padding']};
             margin-top: 0.75rem;
             margin-bottom: 1.5rem;
-            max-width: {container_max_width};
-            box-shadow: {'0 8px 30px rgba(15, 23, 42, 0.1)' if s['card_mode'] == 'glass' else ('6px 6px 0px ' + t['primary'] if s['card_mode'] == 'bold-sharp' else '0 6px 26px rgba(15, 23, 42, 0.08)')};
-            border: {'3px double ' + t['border_light'] if s['card_mode'] == 'double-border' else ('2px solid ' + t['primary'] if s['card_mode'] == 'bold-sharp' else '1px solid var(--ph-border)')};
+            max-width: 1020px;
+            box-shadow: 0 6px 26px rgba(15, 23, 42, 0.08);
+            border: 1px solid var(--ph-border);
             animation: phFadeIn 0.2s ease-out;
         }}
-        {extra_style_css}
         div[data-testid="stVerticalBlock"] {{
             gap: {s['block_gap']};
         }}
@@ -1579,18 +380,6 @@ def apply_base_styles() -> None:
             letter-spacing: 0.05em;
             margin-top: 8px;
         }}
-        section[data-testid="stSidebar"] details[data-testid="stExpander"] {{
-            background: rgba(0, 0, 0, 0.18) !important;
-            border: 1px solid rgba(255, 255, 255, 0.25) !important;
-        }}
-        section[data-testid="stSidebar"] details[data-testid="stExpander"] > summary {{
-            background: rgba(255, 255, 255, 0.12) !important;
-            color: #FFFFFF !important;
-        }}
-        section[data-testid="stSidebar"] div[data-baseweb="select"] > div {{
-            background: rgba(15, 23, 42, 0.55) !important;
-            border-color: rgba(255, 255, 255, 0.35) !important;
-        }}
         section[data-testid="stSidebar"] div.stButton > button {{
             background: rgba(255, 255, 255, 0.15) !important;
             color: #FFFFFF !important;
@@ -1601,42 +390,23 @@ def apply_base_styles() -> None:
             border-color: #FFFFFF !important;
         }}
 
-        /* Page Header variants (banner / title-strip / thin-bar / glass / big) */
+        /* Page Header banner */
         .ph-page-header {{
             border-radius: {s['radius_panel']};
-            padding: {'0.55rem 0.9rem' if s['header_mode'] == 'thin-bar' else ('1.2rem 1.4rem' if s['header_mode'] == 'big-banner' else '1rem 1.25rem')};
+            padding: 1rem 1.25rem;
             margin-bottom: {s['block_gap']};
             color: #FFFFFF;
-            box-shadow: {'none' if s['header_mode'] in ('thin-bar', 'title-strip') else '0 4px 16px rgba(15, 23, 42, 0.18)'};
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.18);
             display: flex;
             align-items: center;
             gap: 14px;
-            {glass_header_css}
-        }}
-        .ph-page-header-strip {{
-            background: {t['tint_panel']} !important;
-            color: {t['text_dark']} !important;
-            border: 1px solid {t['border_light']};
-            border-bottom: 3px double {t['primary']};
-            box-shadow: none !important;
-        }}
-        .ph-page-header-strip .ph-page-header-icon {{
-            background: {t['primary']};
-            color: #FFFFFF !important;
-        }}
-        .ph-page-header-strip .ph-page-header-title {{
-            color: {t['primary'] if not is_dark else t['text_dark']} !important;
-            font-family: {s['heading_font_family']} !important;
-        }}
-        .ph-page-header-strip .ph-page-header-sub {{
-            color: {t['text_muted']} !important;
         }}
         .ph-page-header-icon {{
-            font-size: {'1.35rem' if s['header_mode'] == 'thin-bar' else '2rem'};
+            font-size: 2rem;
             line-height: 1;
             background: rgba(255, 255, 255, 0.18);
-            width: {'38px' if s['header_mode'] == 'thin-bar' else '52px'};
-            height: {'38px' if s['header_mode'] == 'thin-bar' else '52px'};
+            width: 52px;
+            height: 52px;
             border-radius: {s['radius_card']};
             display: flex;
             align-items: center;
@@ -1652,7 +422,7 @@ def apply_base_styles() -> None:
             line-height: 1.2;
         }}
         .ph-page-header-sub {{
-            font-size: {'0.8rem' if s['header_mode'] == 'thin-bar' else '0.9rem'};
+            font-size: 0.9rem;
             margin: 3px 0 0 0;
             color: rgba(255, 255, 255, 0.92) !important;
         }}
@@ -1661,10 +431,10 @@ def apply_base_styles() -> None:
         div[data-testid="stForm"],
         div[data-testid="stVerticalBlockBorderWrapper"] {{
             background-color: var(--ph-tint);
-            border: {'3px double ' + t['border_light'] if s['card_mode'] == 'double-border' else '1px solid var(--ph-border)'};
+            border: 1px solid var(--ph-border);
             border-top: 4px solid var(--ph-primary);
             border-radius: {s['radius_card']};
-            padding: {'0.6rem 0.75rem' if style_name == 'Compact Pro' else '0.9rem 1rem'};
+            padding: 0.9rem 1rem;
         }}
 
         /* Inputs */
@@ -1677,26 +447,26 @@ def apply_base_styles() -> None:
         /* KPI & Wallet Cards */
         .ph-kpi-grid {{
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax({kpi_grid_min}, 1fr));
-            gap: {'8px' if style_name == 'Compact Pro' else '12px'};
+            grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+            gap: 12px;
             margin: 6px 0 12px 0;
         }}
         .ph-kpi-card {{
-            background: {kpi_card_bg};
+            background: {t['panel_bg']};
             border: 1px solid var(--ph-border);
             border-left: 5px solid var(--ph-primary);
             border-radius: {s['radius_card']};
-            padding: {'9px 11px' if style_name == 'Compact Pro' else '12px 14px'};
-            {card_extra_css}
+            padding: 12px 14px;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
         }}
         .ph-kpi-label {{
-            font-size: {'0.76rem' if style_name == 'Compact Pro' else '0.82rem'};
+            font-size: 0.82rem;
             font-weight: 600;
             color: var(--ph-muted);
             margin-bottom: 4px;
         }}
         .ph-kpi-value {{
-            font-size: {'1.5rem' if style_name == 'Big Touch' else ('1.15rem' if style_name == 'Compact Pro' else '1.32rem')};
+            font-size: 1.32rem;
             font-family: {s['number_font_family']};
             font-variant-numeric: tabular-nums;
             font-weight: 700;
@@ -1711,12 +481,12 @@ def apply_base_styles() -> None:
 
         /* Default Streamlit metric fallback styling */
         div[data-testid="stMetric"] {{
-            background-color: {kpi_card_bg};
+            background-color: {t['panel_bg']};
             border: 1px solid var(--ph-border);
             border-left: 5px solid var(--ph-primary);
             border-radius: {s['radius_card']};
             padding: 12px 14px;
-            {card_extra_css}
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
         }}
 
         /* Tabs & Expanders */
@@ -1730,7 +500,7 @@ def apply_base_styles() -> None:
             border-radius: {s['radius_button']} !important;
             font-weight: 600 !important;
             color: var(--ph-text) !important;
-            padding: {'6px 10px' if style_name == 'Compact Pro' else '8px 14px'} !important;
+            padding: 8px 14px !important;
         }}
         button[data-baseweb="tab"][aria-selected="true"] {{
             background: {t['tab_active_bg']} !important;
@@ -1746,14 +516,13 @@ def apply_base_styles() -> None:
             background: {t['expander_header_bg']} !important;
             color: {t['expander_header_text']} !important;
             font-weight: 600 !important;
-            padding: {'8px 12px' if style_name == 'Compact Pro' else '10px 14px'} !important;
+            padding: 10px 14px !important;
         }}
 
         /* Base Buttons */
         div.stButton > button,
         div.stDownloadButton > button,
-        div[data-testid="stFormSubmitButton"] > button,
-        div[data-testid="stPopover"] > button {{
+        div[data-testid="stFormSubmitButton"] > button {{
             min-height: {s['button_height']};
             font-size: {s['button_font_size']};
             font-weight: 600;
@@ -1780,7 +549,7 @@ def apply_base_styles() -> None:
         div.element-container:has(.ph-btn-save) + div.element-container button {{
             background-color: var(--ph-in) !important;
             border-color: var(--ph-in) !important;
-            color: {save_btn_text} !important;
+            color: #FFFFFF !important;
         }}
         div[data-testid="stElementContainer"]:has(.ph-btn-delete) + div[data-testid="stElementContainer"] button,
         div.element-container:has(.ph-btn-delete) + div.element-container button {{
@@ -1797,23 +566,23 @@ def apply_base_styles() -> None:
         }}
         div[data-testid="stElementContainer"]:has(.ph-btn-clear) + div[data-testid="stElementContainer"] button,
         div.element-container:has(.ph-btn-clear) + div.element-container button {{
-            background-color: {clear_bg} !important;
-            border: 2px solid {clear_border} !important;
-            color: {clear_text} !important;
+            background-color: #FFFFFF !important;
+            border: 2px solid #94A3B8 !important;
+            color: #334155 !important;
         }}
         div[data-testid="stElementContainer"]:has(.ph-btn-in-active) + div[data-testid="stElementContainer"] button,
         div.element-container:has(.ph-btn-in-active) + div.element-container button {{
             background-color: var(--ph-in) !important;
             border: 2px solid var(--ph-in) !important;
-            color: {save_btn_text} !important;
+            color: #FFFFFF !important;
             min-height: {s['toggle_height']} !important;
             font-size: 1.05rem !important;
         }}
         div[data-testid="stElementContainer"]:has(.ph-btn-in-idle) + div[data-testid="stElementContainer"] button,
         div.element-container:has(.ph-btn-in-idle) + div.element-container button {{
-            background-color: {in_idle_bg} !important;
+            background-color: #ECFDF5 !important;
             border: 2px solid var(--ph-in) !important;
-            color: {in_idle_text} !important;
+            color: #15803D !important;
             min-height: {s['toggle_height']} !important;
             font-size: 1.05rem !important;
         }}
@@ -1827,9 +596,9 @@ def apply_base_styles() -> None:
         }}
         div[data-testid="stElementContainer"]:has(.ph-btn-out-idle) + div[data-testid="stElementContainer"] button,
         div.element-container:has(.ph-btn-out-idle) + div.element-container button {{
-            background-color: {out_idle_bg} !important;
+            background-color: #FEF2F2 !important;
             border: 2px solid var(--ph-out) !important;
-            color: {out_idle_text} !important;
+            color: #B91C1C !important;
             min-height: {s['toggle_height']} !important;
             font-size: 1.05rem !important;
         }}
@@ -1839,10 +608,10 @@ def apply_base_styles() -> None:
             width: 100%;
             overflow-x: auto;
             border-radius: {s['radius_card']};
-            border: {'2px solid ' + t['primary'] if s['table_mode'] == 'ruled' else '1px solid var(--ph-border)'};
-            box-shadow: {'none' if s['card_mode'] in ('double-border', 'flat-border') else '0 2px 10px rgba(15, 23, 42, 0.06)'};
+            border: 1px solid var(--ph-border);
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
             margin: 6px 0 14px 0;
-            background: {kpi_card_bg};
+            background: {t['panel_bg']};
         }}
         table.ph-table {{
             width: 100%;
@@ -1869,7 +638,6 @@ def apply_base_styles() -> None:
             border-top: 1px solid var(--ph-border);
             vertical-align: middle;
         }}
-        {table_extra_css}
         table.ph-table tr.ph-total-row td {{
             background: {t['table_total_bg']} !important;
             font-weight: 700;
@@ -1916,9 +684,6 @@ def apply_base_styles() -> None:
             color: rgba(255, 255, 255, 0.9) !important;
             font-size: 0.92rem;
         }}
-
-        {dark_widget_css}
-        {big_touch_css}
 
         /* Mobile responsiveness */
         @media (max-width: 640px) {{
@@ -1972,86 +737,25 @@ def render_page_header(
     subtitle: str = "",
     icon: str = "📒",
     group: str = "entry",
-    show_look_control: bool = False,
 ) -> None:
-    """Render page header (banner or title-strip per active Style) + on-page Look / रूप popover."""
+    """Render colored gradient page header banner."""
     t = get_active_theme()
-    s = get_active_style()
     grads = t["header_gradients"]
     c1, c2 = grads.get(group, grads["entry"])
 
-    if show_look_control:
-        try:
-            from streamlit.runtime.scriptrunner import get_script_run_ctx
-
-            has_ctx = get_script_run_ctx() is not None
-        except Exception:
-            has_ctx = False
-
-        if has_ctx:
-            cur_theme = get_active_theme_name()
-            cur_style = get_active_style_name()
-            st.session_state["_page_look_theme"] = cur_theme
-            st.session_state["_page_look_style"] = cur_style
-
-            top_left, top_right = st.columns([4.6, 1.4], vertical_alignment="center")
-            with top_left:
-                st.caption(
-                    f"Paisa Hisaab / पैसा हिसाब  |  {cur_style} · {cur_theme}"
-                )
-            with top_right:
-                with st.popover("🎨 Look / रूप", width="stretch"):
-                    st.selectbox(
-                        "Theme / थीम",
-                        options=list(THEMES.keys()),
-                        key="_page_look_theme",
-                        on_change=_sync_theme_from_page,
-                    )
-                    st.selectbox(
-                        "Style / रूप",
-                        options=list(STYLES.keys()),
-                        key="_page_look_style",
-                        on_change=_sync_style_from_page,
-                    )
-                    st.button(
-                        "Reset Defaults / डिफ़ॉल्ट",
-                        key="_page_look_reset",
-                        on_click=_reset_look_defaults,
-                        width="stretch",
-                    )
-
     sub_html = f'<p class="ph-page-header-sub">{esc(subtitle)}</p>' if subtitle else ""
-    if s["header_mode"] == "title-strip":
-        st.markdown(
-            f"""
-            <div class="ph-page-header ph-page-header-strip">
-                <div class="ph-page-header-icon">{esc(icon)}</div>
-                <div>
-                    <h1 class="ph-page-header-title">{esc(title)}</h1>
-                    {sub_html}
-                </div>
+    st.markdown(
+        f"""
+        <div class="ph-page-header" style="background: linear-gradient(135deg, {c1} 0%, {c2} 100%);">
+            <div class="ph-page-header-icon">{esc(icon)}</div>
+            <div>
+                <h1 class="ph-page-header-title">{esc(title)}</h1>
+                {sub_html}
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    else:
-        banner_bg = (
-            f"linear-gradient(135deg, {c1}E6 0%, {c2}CC 100%)"
-            if s["header_mode"] == "glass-banner"
-            else f"linear-gradient(135deg, {c1} 0%, {c2} 100%)"
-        )
-        st.markdown(
-            f"""
-            <div class="ph-page-header" style="background: {banner_bg};">
-                <div class="ph-page-header-icon">{esc(icon)}</div>
-                <div>
-                    <h1 class="ph-page-header-title">{esc(title)}</h1>
-                    {sub_html}
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def render_status_badge(label: str) -> str:
@@ -2171,9 +875,7 @@ def style_dataframe(
     if df.empty or len(df) >= STYLED_TABLE_ROW_LIMIT:
         return df
 
-    # Note: st.dataframe uses light-base canvas grid when base="light" in config.toml,
-    # so keep crisp high-contrast light-canvas colors here regardless of Dark outer chrome.
-    light_theme = THEMES["Teal Blue"]
+    light_theme = get_active_theme()
     styler = df.style
 
     if direction_col and direction_col in df.columns:

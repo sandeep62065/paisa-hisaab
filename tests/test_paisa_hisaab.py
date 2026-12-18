@@ -1912,25 +1912,9 @@ def test_ui_xss_escaping_and_styled_table_rules() -> None:
 
 
 def test_theme_definitions_and_chooser() -> None:
-    # 1. Default theme is Official Navy and all named themes exist with complete variables
+    # 1. Default theme is Official Navy and only the default theme remains in ui.THEMES
     assert ui.DEFAULT_THEME == "Official Navy"
-    expected_names = [
-        "Teal Blue",
-        "Saffron Maroon",
-        "Green Gold",
-        "Dark",
-        "Clean Slate",
-        "Royal Purple",
-        "Ocean Sunset",
-        "Mint Breeze",
-        "Copper Espresso",
-        "Midnight Neon",
-        "Official Navy",
-        "Corporate Charcoal",
-        "Audit Graphite",
-        "Banking Sapphire",
-    ]
-    assert list(ui.THEMES.keys()) == expected_names
+    assert list(ui.THEMES.keys()) == ["Official Navy"]
 
     required_groups = {"entry", "khata_nikasi", "wallets_transfer", "day_close", "import_backup", "master"}
     required_badges = {"pending", "partly settled", "settled", "closed", "reopened", "error"}
@@ -1945,20 +1929,19 @@ def test_theme_definitions_and_chooser() -> None:
 
         # Zero external CDN or Google Fonts links in generated CSS
         rendered_css: list[str] = []
-        with (
-            patch.object(st, "session_state", {"ui_theme": name}),
-            patch("streamlit.markdown", side_effect=lambda s, **kw: rendered_css.append(str(s))),
-        ):
+        with patch("streamlit.markdown", side_effect=lambda s, **kw: rendered_css.append(str(s))):
             ui.apply_base_styles()
             css_lower = "\n".join(rendered_css).lower()
             assert "fonts.googleapis" not in css_lower
             assert "http://" not in css_lower
             assert "https://" not in css_lower
             assert theme["primary"].lower() in css_lower
-            if theme["is_dark"]:
-                assert "dark theme readability overrides" in css_lower
+            assert theme["bg_start"].lower() in css_lower
 
-    # 2. Verify selectors are removed from app.py sidebar while defaults stay active
+    # 2. Verify selectors are removed from app.py & ui.py while Official Navy stays active
+    assert not hasattr(ui, "render_look_choosers")
+    assert not hasattr(ui, "render_theme_chooser")
+    assert not hasattr(ui, "apply_query_param_resets")
     at_app = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=15)
     at_app.session_state["auth_logged_in"] = True
     fake_summary = {"total_in": Decimal("0.00"), "total_out": Decimal("0.00"), "net": Decimal("0.00")}
@@ -1975,33 +1958,6 @@ def test_theme_definitions_and_chooser() -> None:
         assert len(at_app.sidebar.expander) == 0
         assert len(at_app.get("popover")) == 0
         assert ui.THEMES["Official Navy"]["bg_start"].lower() in "\n".join(m.value for m in at_app.markdown).lower()
-
-        # Verify interactive theme helper still switches cleanly if ever re-enabled
-        at_sw = AppTest.from_string("import ui\nui.render_theme_chooser()\nui.apply_base_styles()\n", default_timeout=10)
-        at_sw.run()
-        assert not at_sw.exception
-        assert at_sw.selectbox(key="ui_theme").value == "Official Navy"
-        at_sw.selectbox(key="ui_theme").set_value("Dark").run()
-        assert not at_sw.exception
-        assert at_sw.selectbox(key="ui_theme").value == "Dark"
-        rendered_after = "\n".join(m.value for m in at_sw.markdown).lower()
-        assert ui.THEMES["Dark"]["bg_start"].lower() in rendered_after
-        assert "dark theme readability overrides" in rendered_after
-
-    # 3. app.py applies chosen session_state theme on render when set
-    at_dark = AppTest.from_file(str(PROJECT_DIR / "app.py"), default_timeout=15)
-    at_dark.session_state["auth_logged_in"] = True
-    at_dark.session_state["ui_theme"] = "Dark"
-    with (
-        patch("db.fetch_today_summary", return_value=fake_summary),
-        patch("db.fetch_categories", return_value=[{"id": "c1", "name": "Business / व्यापार", "direction_type": "Both", "is_active": True}]),
-        patch("db.fetch_people", return_value=[]),
-        patch("db.fetch_accounts", return_value=_sample_accounts()),
-        patch("db.fetch_recent_transactions", return_value=[]),
-    ):
-        at_dark.run()
-        assert not at_dark.exception
-        assert ui.THEMES["Dark"]["bg_start"].lower() in "\n".join(m.value for m in at_dark.markdown).lower()
 
 
 def test_all_pages_render_and_xss_under_every_theme() -> None:
@@ -2179,33 +2135,15 @@ def test_all_pages_render_and_xss_under_every_theme() -> None:
 
 def test_style_definitions_and_chooser() -> None:
     assert ui.DEFAULT_STYLE == "Modern Cards"
-    expected_styles = [
-        "Modern Cards",
-        "Bahi-Khata",
-        "Compact Pro",
-        "Soft Glass",
-        "Big Touch",
-        "Minimal Paper",
-        "Bold Sharp",
-        "Pill Rounded",
-        "Wide Desk",
-        "Newspaper Classic",
-    ]
-    assert list(ui.STYLES.keys()) == expected_styles
+    assert list(ui.STYLES.keys()) == ["Modern Cards"]
 
     for sname, sdict in ui.STYLES.items():
         missing = set(ui.REQUIRED_STYLE_KEYS) - set(sdict.keys())
         assert not missing, f"Style '{sname}' missing keys: {missing}"
-        if sname == "Big Touch":
-            assert sdict["nav_position"] == "top"
-        else:
-            assert sdict["nav_position"] == "sidebar"
+        assert sdict["nav_position"] == "sidebar"
 
         rendered_css: list[str] = []
-        with (
-            patch.object(st, "session_state", {"ui_theme": "Teal Blue", "ui_style": sname}),
-            patch("streamlit.markdown", side_effect=lambda s, **kw: rendered_css.append(str(s))),
-        ):
+        with patch("streamlit.markdown", side_effect=lambda s, **kw: rendered_css.append(str(s))):
             ui.apply_base_styles()
             css_lower = "\n".join(rendered_css).lower()
             assert "fonts.googleapis" not in css_lower
@@ -2229,55 +2167,7 @@ def test_style_definitions_and_chooser() -> None:
         assert len(at_app.sidebar.expander) == 0
         assert len(at_app.get("popover")) == 0
         assert ui.get_active_style_name() == "Modern Cards"
-
-    # Query param safe reset (?style=default and ?theme=default)
-    fake_qp = {"style": "default", "theme": "default"}
-    fake_ss = {"ui_theme": "Dark", "ui_style": "Big Touch"}
-    with (
-        patch.object(st, "query_params", fake_qp),
-        patch.object(st, "session_state", fake_ss),
-    ):
-        ui.apply_query_param_resets()
-        assert fake_ss["ui_style"] == "Modern Cards"
-        assert fake_ss["ui_theme"] == "Official Navy"
-
-    # Mid-session switch between sidebar style and Big Touch (top nav) keeps login, page & inputs
-    nav_code = """import streamlit as st
-import ui
-if st.session_state.get("auth_logged_in"):
-    with st.sidebar:
-        ui.render_look_choosers()
-    nav_pos = ui.get_active_style()["nav_position"]
-    def p_qe():
-        st.write("QUICK_ENTRY_PAGE")
-        st.number_input("Amount", key="qe_amount")
-        st.text_input("Purpose", key="qe_purpose")
-    def p_dc():
-        st.write("DAY_CLOSE_PAGE")
-        st.number_input("Actual", key="dc_actual_cash")
-        st.text_input("Remarks", key="dc_remarks")
-    p1 = st.Page(p_qe, title="QE", default=True)
-    p2 = st.Page(p_dc, title="DC")
-    pg = st.navigation({"Entry": [p1], "Day Close": [p2]}, position=nav_pos)
-    if st.sidebar.button("Go DC", key="go_dc"):
-        st.switch_page(p2)
-    pg.run()
-"""
-    at_nav = AppTest.from_string(nav_code, default_timeout=10)
-    at_nav.session_state["auth_logged_in"] = True
-    at_nav.session_state["qe_amount"] = 750.0
-    at_nav.session_state["qe_purpose"] = "Shop Tea"
-    at_nav.run()
-    at_nav.sidebar.button(key="go_dc").click().run()
-    assert any("DAY_CLOSE_PAGE" in m.value for m in at_nav.markdown)
-    at_nav.number_input(key="dc_actual_cash").set_value(12500.0)
-    at_nav.text_input(key="dc_remarks").set_value("Cash ok")
-    at_nav.sidebar.selectbox(key="ui_style").set_value("Big Touch").run()
-    assert not at_nav.exception
-    assert at_nav.session_state["auth_logged_in"] is True
-    assert any("DAY_CLOSE_PAGE" in m.value for m in at_nav.markdown)
-    assert at_nav.number_input(key="dc_actual_cash").value == 12500.0
-    assert at_nav.text_input(key="dc_remarks").value == "Cash ok"
+        assert ui.get_active_theme_name() == "Official Navy"
 
 
 def test_all_pages_render_and_xss_under_every_style() -> None:
@@ -2435,9 +2325,6 @@ def test_all_pages_render_and_xss_under_every_style() -> None:
 
     combos: list[tuple[str, str]] = [
         (sname, ui.DEFAULT_THEME) for sname in ui.STYLES
-    ] + [
-        ("Bahi-Khata", "Dark"),
-        ("Big Touch", "Dark"),
     ]
 
     for style_name, theme_name in combos:

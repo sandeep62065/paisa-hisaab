@@ -13,8 +13,6 @@ st.set_page_config(
     initial_sidebar_state="auto",
 )
 
-ui.apply_query_param_resets()
-
 if not st.session_state.get("auth_logged_in"):
     ui.apply_base_styles()
 
