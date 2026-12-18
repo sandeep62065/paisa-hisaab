@@ -2356,9 +2356,9 @@ def test_sql_schema_backup_and_restore_column_completeness() -> None:
         )
 
     # 3. Pre-delete checks, post-insert row count verification & service_role-only grants
-    assert "DELETE FROM public.ph_categories WHERE id IS NOT NULL;" in step9_sql
-    assert "DELETE FROM public.ph_accounts WHERE id IS NOT NULL;" in step9_sql
-    del_pos = step9_sql.index("DELETE FROM public.ph_categories WHERE id IS NOT NULL;")
+    assert "DELETE FROM public.ph_categories WHERE id = v_del_id;" in step9_sql
+    assert "DELETE FROM public.ph_accounts WHERE id = v_del_id;" in step9_sql
+    del_pos = step9_sql.index("DELETE FROM public.ph_categories WHERE id = v_del_id;")
     pre_del = step9_sql[:del_pos]
     for prot_cat in db.PROTECTED_REPORT_CATEGORIES:
         assert prot_cat in pre_del
@@ -3199,9 +3199,9 @@ def test_sql_schema_backup_and_restore_column_completeness() -> None:
         )
 
     # 3. Pre-delete checks, post-insert row count verification & service_role-only grants
-    assert "DELETE FROM public.ph_categories WHERE id IS NOT NULL;" in step9_sql
-    assert "DELETE FROM public.ph_accounts WHERE id IS NOT NULL;" in step9_sql
-    del_pos = step9_sql.index("DELETE FROM public.ph_categories WHERE id IS NOT NULL;")
+    assert "DELETE FROM public.ph_categories WHERE id = v_del_id;" in step9_sql
+    assert "DELETE FROM public.ph_accounts WHERE id = v_del_id;" in step9_sql
+    del_pos = step9_sql.index("DELETE FROM public.ph_categories WHERE id = v_del_id;")
     pre_del = step9_sql[:del_pos]
     for prot_cat in db.PROTECTED_REPORT_CATEGORIES:
         assert prot_cat in pre_del

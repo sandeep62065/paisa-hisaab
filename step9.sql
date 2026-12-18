@@ -27,6 +27,7 @@ DECLARE
 
     v_tname text;
     v_req_cat text;
+    v_del_id uuid;
 
     c_people integer := 0;
     c_categories integer := 0;
@@ -185,9 +186,13 @@ BEGIN
         RAISE EXCEPTION 'Target database already has custom or modified wallets. Restore refused.';
     END IF;
 
-    -- Replace untouched seeded defaults with backup's original IDs
-    DELETE FROM public.ph_categories WHERE id IS NOT NULL;
-    DELETE FROM public.ph_accounts WHERE id IS NOT NULL;
+    -- Replace untouched seeded defaults with backup's original IDs (row-by-row PK WHERE satisfies pg_safeupdate)
+    FOR v_del_id IN SELECT id FROM public.ph_categories LOOP
+        DELETE FROM public.ph_categories WHERE id = v_del_id;
+    END LOOP;
+    FOR v_del_id IN SELECT id FROM public.ph_accounts LOOP
+        DELETE FROM public.ph_accounts WHERE id = v_del_id;
+    END LOOP;
 
     -- Insert in dependency order (ph_day_closes inserted after transactions/transfers/settlements)
     INSERT INTO public.ph_people (id, name, mobile, person_type, is_active, created_at)
