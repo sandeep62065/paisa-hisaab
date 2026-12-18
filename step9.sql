@@ -186,8 +186,8 @@ BEGIN
     END IF;
 
     -- Replace untouched seeded defaults with backup's original IDs
-    DELETE FROM public.ph_categories;
-    DELETE FROM public.ph_accounts;
+    DELETE FROM public.ph_categories WHERE id IS NOT NULL;
+    DELETE FROM public.ph_accounts WHERE id IS NOT NULL;
 
     -- Insert in dependency order (ph_day_closes inserted after transactions/transfers/settlements)
     INSERT INTO public.ph_people (id, name, mobile, person_type, is_active, created_at)
